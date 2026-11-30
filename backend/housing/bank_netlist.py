@@ -424,9 +424,9 @@ SIGNALS = {  # output name: (trace, scale)
 def _run(text_lines: list[str]) -> dict[str, np.ndarray]:
     """ngspice run that keeps the part before a breakdown (ngspice stops when the loop runs away)."""
     text, names, tstart = ngspice.translate(text_lines)
-    vec, _log = ngspice._run_text(text)
+    vec, log = ngspice._run_text(text)
     if "time" not in vec or vec["time"].size < 2:
-        raise RuntimeError("ngspice returned no data")
+        raise RuntimeError("ngspice returned no data: " + " | ".join(log))   # ngspice's own last lines (CI annotation)
     tr = {"time": vec["time"] - tstart}
     tr.update(ngspice._traces(vec, names, vec["time"].size))
     tr["covid"] = tr.get("V(n046)", 0 * tr["time"]) - tr.get("V(n042)", 0 * tr["time"])  # V§Shock_covid N046 N042
