@@ -83,12 +83,6 @@ jobs:
         timeout-minutes: 15
         run: python -m pytest -q -rs --junitxml=ci_out/pytest.xml
 
-      - name: Diagnose the competitor + crisis run (temporary, 30 Nov 2026)
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 8
-        run: python ci/diag_comp.py
-
       - name: Test failures as annotations (readable without downloading the artifact)
         if: failure()
         shell: python

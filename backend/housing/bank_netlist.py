@@ -424,7 +424,17 @@ SIGNALS = {  # output name: (trace, scale)
 def _run(text_lines: list[str]) -> dict[str, np.ndarray]:
     """ngspice run that keeps the part before a breakdown (ngspice stops when the loop runs away)."""
     text, names, tstart = ngspice.translate(text_lines)
-    vec, log = ngspice._run_text(text)
+    # A safety net (30 Nov 2026): on Windows ngspice 45.2 one combination (competitor + crisis) never finished: it got
+    # stuck in ever smaller time steps at a kink, while the same run takes 0.5 s on the Mac and every variant without one
+    # of its parts 1 s on Windows. A run that has not finished in 15 s is tried again with the Gear method, then with a
+    # stricter tolerance (a different path past the kink). A run that stops early because the model leaves its valid
+    # range does return data and is kept as it is.
+    attempts = [text, text.replace(".options method=trap", ".options method=gear"), text.replace(".options method=trap", ".options method=trap reltol=1e-4")]
+    log: list[str] = []
+    for k, t in enumerate(attempts):
+        vec, log = ngspice._run_text(t, limit=15.0 if k < len(attempts) - 1 else None)
+        if "time" in vec and vec["time"].size >= 2:
+            break
     if "time" not in vec or vec["time"].size < 2:
         raise RuntimeError("ngspice returned no data: " + " | ".join(log))   # ngspice's own last lines (CI annotation)
     tr = {"time": vec["time"] - tstart}

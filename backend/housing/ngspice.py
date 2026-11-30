@@ -360,7 +360,7 @@ def _dump(text: str, log: list[str], why: str) -> None:
     (d / f"fail_{k:03d}.log").write_text(why + "\n" + "\n".join(log))
 
 
-def _run_text(text: str) -> tuple[dict[str, np.ndarray], list[str]]:
+def _run_text(text: str, limit: float | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
     """Run an ngspice netlist text; all vectors of the last plot (empty if nothing was written) and the log.
 
     The run goes to ngspice's background thread so it can be stopped: a run that takes longer than _timeout()
@@ -372,7 +372,7 @@ def _run_text(text: str) -> tuple[dict[str, np.ndarray], list[str]]:
         # "Note: ..." lines). Call the API directly and check the result instead.
         ng.clear_output()
         ng.load_circuit(text)
-        limit = _timeout()
+        limit = _timeout() if limit is None else min(limit, _timeout())
         # Wait for ngspice's own end-of-run signal. Polling ngSpice_running() right after bg_run raced on Windows: the
         # thread had not started yet, the results were read before the run, and the still-running thread then
         # corrupted the next circuit (random 'did not finish' and missing vectors in GitHub Actions, 10 Nov 2026).
