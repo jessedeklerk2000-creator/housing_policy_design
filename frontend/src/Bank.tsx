@@ -14,6 +14,9 @@ import { AtContext, BankCtx, ModelMap, readTrace, type BankVariant } from './Mod
 import { DeskBoard } from './BankBoards';
 import { BankStatements } from './BankStatements';
 import { BankBusView } from './BankBusView';
+import { SotLab, type LabRun } from './SotLab';
+import { ResponseView, type Run } from './ResponseCharts';
+import { BANK_TOUR } from './BankTour';
 import type { Design } from './Analysis';
 import type { MapData, Result, Scenario, Selection } from './types';
 
@@ -28,10 +31,10 @@ interface BankRun {
 }
 
 // Defaults = bank_netlist.BANK_DEFAULTS (demo choices). Ranges = bank_netlist.RANGES.
-const DEF = { funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 1 };
+const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 1, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 1 };
 type Params = typeof DEF;
 type Key = keyof Params;
-const RANGE: Record<Key, [number, number]> = { funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 1] };
+const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 1] };
 const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => Math.abs(p[k] - DEF[k]) > 1e-9).map(k => [k, p[k]]));
 const YEAR0 = 1996.46;  // calendar year of run year 0 (scenario.YEAR_AT_RAW_ZERO)
 
@@ -39,15 +42,17 @@ type Compare = 'none' | 'off' | 'blind';
 const COMPARE: Record<Compare, { label: string; alm_on: boolean; housing_feedback: boolean; legend: string }> = {
   none: { label: 'Nothing', alm_on: true, housing_feedback: true, legend: '' },
   off: { label: 'Rates frozen', alm_on: false, housing_feedback: true, legend: 'Rates frozen: the bank absorbs the shock (central bank lends the funding gap at a penalty rate)' },
-  blind: { label: 'Market blind', alm_on: true, housing_feedback: false, legend: 'Desk on, but the rate does not reach the housing market' },
+  blind: { label: 'Market blind', alm_on: true, housing_feedback: false, legend: 'Closed loop, but the rate does not reach the housing market' },
 };
 const C = { now: '#145a32', cmp: '#8a948f', mortgage: '#b9851c', savings: '#1f6fc4', ftp: '#8a948f', target: '#5c6b65', shock: '#c5352a', covid: '#e0782a' };
 
 const pct = (v: number, d = 1) => `${v < 0 ? '−' : v > 0 ? '+' : ''}${Math.abs(v).toFixed(d)}%`;
 const f = (v: number | null | undefined, d = 1) => v == null ? '–' : v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
 
+// the CEO's choices (Jesse, 30 Nov 2026: their effect in the side panel): the run without them is the baseline
+const CEO_KEYS = ['ceo_t1_pp', 'ceo_nsfr_pp', 'ceo_c_t1_pp', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] as const;
 function useRun(p: Params, alm: boolean, fb: boolean, cmp: Compare) {
-  const [now, setNow] = useState<BankRun | null>(null), [other, setOther] = useState<BankRun | null>(null);
+  const [now, setNow] = useState<BankRun | null>(null), [other, setOther] = useState<BankRun | null>(null), [ceoBase, setCeoBase] = useState<BankRun | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const turn = useRef(0);
   useEffect(() => {
@@ -55,15 +60,17 @@ function useRun(p: Params, alm: boolean, fb: boolean, cmp: Compare) {
     const t = window.setTimeout(() => {
       setBusy(true);
       const c = COMPARE[cmp], same = cmp === 'none' || (c.alm_on === alm && c.housing_feedback === fb);
+      const ceoOn = CEO_KEYS.some(k => Math.abs(p[k]) > 1e-9), ob = overrides({ ...p, ...Object.fromEntries(CEO_KEYS.map(k => [k, 0])) } as Params);
       Promise.all([api<BankRun>('/bank/simulate', { overrides: o, alm_on: alm, housing_feedback: fb, full: true }),
-        same ? Promise.resolve(null) : api<BankRun>('/bank/simulate', { overrides: o, alm_on: c.alm_on, housing_feedback: c.housing_feedback })])
-        .then(([a, b]) => { if (mine === turn.current) { setNow(a); setOther(b); setError(''); } })
+        same ? Promise.resolve(null) : api<BankRun>('/bank/simulate', { overrides: o, alm_on: c.alm_on, housing_feedback: c.housing_feedback }),
+        ceoOn ? api<BankRun>('/bank/simulate', { overrides: ob, alm_on: alm, housing_feedback: fb }) : Promise.resolve(null)])
+        .then(([a, b, cb]) => { if (mine === turn.current) { setNow(a); setOther(b); setCeoBase(cb); setError(''); } })
         .catch(e => { if (mine === turn.current) setError((e as Error).message); })
         .finally(() => { if (mine === turn.current) setBusy(false); });
     }, 180);
     return () => clearTimeout(t);
   }, [p, alm, fb, cmp]);
-  return { now, other, busy, error };
+  return { now, other, ceoBase, busy, error };
 }
 
 // ---------- chart in calendar years, with the crisis shaded
@@ -109,8 +116,8 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
   const now = (signal: string, sc = 1) => { const t = result && readTrace(result, signal); return t && t[at] != null ? t[at] * sc : null; };
   switch (part) {
     case 'desk': return <><p className="eyebrow">Controller</p><h3>ALM Desk</h3>
-      <p className="muted small">Tracks the ALCO's financial targets with the client rates: two PI controllers (Menkveld, 2025). FTP = (mortgage rate + savings rate)/2; spread = mortgage rate − savings rate (the mortgage rate is Menkveld's loan rate).</p>
-      <Toggle label="Desk on (closed loop)" on={alm} set={setAlm}/>
+      <p className="muted small">Tracks the ALCO's financial targets with the client rates: two PI controllers. FTP = (mortgage rate + savings rate)/2; spread = mortgage rate − savings rate.</p>
+      <Toggle label="Feedback on (closed loop)" on={alm} set={setAlm}/>
       <h4>Liquidity risk: FTP rate</h4><p className="muted small">Raises the FTP when the NSFR (net stable funding ratio) falls below target ({f(run?.targets.nsfr_pct, 0)}%).</p>
       <Stepper label="Kp" value={p.Kp_ftp} k="Kp_ftp" set={set}/><Stepper label="Ki" value={p.Ki_ftp} k="Ki_ftp" set={set}/>
       <h4>Solvency risk: spread</h4><p className="muted small">Raises the spread when the Tier 1 capital ratio falls below target ({f(run?.targets.tier1_pct, 1)}%).</p>
@@ -125,7 +132,7 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
         <tr><td>Equity</td><td>{f(now('I(Bk_e)'), 2)}</td></tr><tr><td>Tier 1</td><td>{f(now('I(Bk_t1)'), 1)}%</td></tr><tr><td>Available stable funding (ASF)</td><td>{f(now('I(Bk_asf)'), 1)}</td></tr><tr><td>Required stable funding (RSF)</td><td>{f(now('I(Bk_rsf)'), 1)}</td></tr><tr><td>NSFR = ASF / RSF</td><td>{f(now('I(Bk_nsfr)'), 1)}%</td></tr><tr><td>Loan-to-deposit</td><td>{f(now('I(Bk_ltf)'), 1)}%</td></tr>
       </tbody></table><p className="muted small">Illustrative units; the mortgage book starts at 100. Values at the canvas's year.</p></>;
     case 'board': return <><p className="eyebrow">Reference governor · reference input r</p><h3>ALCO</h3>
-      <p className="muted small">The Asset-Liability Committee sets the financial targets the ALM Desk tracks: here the bank's start values, Tier 1 capital ratio {f(run?.targets.tier1_pct, 1)}% and NSFR {f(run?.targets.nsfr_pct, 0)}%. Set by hand, as in Menkveld's simulations.</p>
+      <p className="muted small">The Asset-Liability Committee sets the financial targets the ALM Desk tracks: here the bank's start values, Tier 1 capital ratio {f(run?.targets.tier1_pct, 1)}% and NSFR {f(run?.targets.nsfr_pct, 0)}%.</p>
       <p className="muted small">Regulatory constraints (Basel III): Tier 1 capital ratio at least 6%, NSFR at least 100%.</p></>;
     case 'others': return <><p className="eyebrow">Disturbance d</p><h3>Other banks</h3>
       <p className="muted small">The crisis comes from outside your bank: other banks withdraw their deposits and charge more. Nothing else is shocked: your bank passes the funding loss on as less new lending to firms and households and, through the ALM desk, as a higher mortgage rate. Timing as the W-shaped financial crisis of the housing model. A funding gap is borrowed from the central bank at a penalty rate.</p>
@@ -133,9 +140,9 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
       <Knob label="Interbank premium" hint="Extra cost of what is left of those deposits, at the crisis peak. 1.9 pp: 3-month EURIBOR over EONIA swap, Oct 2008 (ECB Financial Stability Review, Dec 2008)." value={p.premium_pp} k="premium_pp" step={0.25} format={x => `+${f(x, 2)} pp`} set={set}/>
       <Knob label="Lending cut per 1% funding lost" hint="Credit supply: % less new lending (firms and mortgages) per 1% of funding (savings + deposits of other banks) your bank has lost. 0.6: Khwaja & Mian (2008), American Economic Review 98(4), Pakistan 1998; applying it to a Dutch bank is an assumption." value={p.credit_supply} k="credit_supply" step={0.1} format={x => `${f(x, 1)}%`} set={set}/>
       {/* B3 (M. Mendel): a competitor bank with sharper mortgage rates, more funding from other banks, a thinner buffer */}
-      <Knob label="Competitor bank" hint="A second bank (Menkveld Fig. 3-10) competing for the same households: sharper mortgage rates, funded more by other banks, a thinner capital buffer. Its values are M. Mendel's and Claude's choices, not calibrated. Off by default." value={p.competitor} k="competitor" step={1} format={x => x ? 'on' : 'off'} set={set}/>
-      {p.competitor > 0 && <><Knob label="Competitor's rate below yours" hint="M. Mendel's example: 0.3 pp." value={p.comp_gap_pp} k="comp_gap_pp" step={0.05} format={x => `${f(x, 2)} pp`} set={set}/>
-      <Knob label="Market share per pp rate gap" hint="Share of new mortgages that moves per pp of rate gap, at the start. 1.0 = 10% per 0.1 pp (README example)." value={p.comp_share_per_pp} k="comp_share_per_pp" step={0.1} format={x => `${f(x * 10, 0)}% per 0.1 pp`} set={set}/></>}</>;
+      <Knob label="Competitor bank" hint="A second bank competing for the same households: sharper mortgage rates, funded more by other banks, a thinner capital buffer. Its values are illustrative, not calibrated. Off by default." value={p.competitor} k="competitor" step={1} format={x => x ? 'on' : 'off'} set={set}/>
+      {p.competitor > 0 && <><Knob label="Competitor's rate below yours" hint="An example value: 0.3 pp." value={p.comp_gap_pp} k="comp_gap_pp" step={0.05} format={x => `${f(x, 2)} pp`} set={set}/>
+      <Knob label="Market share per pp rate gap" hint="Share of new and resetting mortgages that moves per pp of rate gap, at the start. 1.0 = 10% per 0.1 pp (README example). Each year 1/10 of the books reaches the end of its fixed-rate period and chooses a bank again." value={p.comp_share_per_pp} k="comp_share_per_pp" step={0.1} format={x => `${f(x * 10, 0)}% per 0.1 pp`} set={set}/></>}</>;
     case 'covid': return <><p className="eyebrow">Disturbance d</p><h3>Covid shock</h3>
       <p className="muted small">The housing netlist's own Covid shock at the firms, as in the main model (2020.5, fading over about 8 years).</p>
       <Knob label="Size of the Covid shock" hint="× 1 as in the main model; 0 switches it off." value={p.covid_scale} k="covid_scale" step={0.1} format={x => `× ${f(x, 1)}`} set={set}/>
@@ -226,7 +233,9 @@ export function BankMode() {
   const [p, setP] = useState<Params>(DEF);
   const [alm, setAlm] = useState(true), [fb, setFb] = useState(true), [cmp, setCmp] = useState<Compare>('off');
   const [scen, setScen] = useState(false), [side, setSide] = useState(false), [busSlot, setBusSlot] = useState<HTMLElement | null>(null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null), [lab, setLab] = useState(false);
+  // welcome pop-up on every visit (Jesse, 30 Nov 2026), as the government mode's; ?welcome=0 skips it (the browser checks)
+  const [welcome, setWelcome] = useState(() => new URLSearchParams(location.search).get('welcome') !== '0');
   useEffect(() => { setSlot(document.getElementById('bank-top-slot'));
     // the canvas starts right below the top bar, whatever its height
     const bar = document.querySelector<HTMLElement>('.topbar'); if (!bar) return;
@@ -245,12 +254,16 @@ export function BankMode() {
     return { ...x, [k]: v }; });
   // The story for the demo (Jesse, 26 Nov 2026): 1 Covid and the financial crisis on My Bank; 2 the same shocks with a
   // competitor (its own, more aggressive desk); 3 the Supervisory Outlier Test (no Covid, no crisis; a rate shock).
-  const [story, setStoryRaw] = useState(0);
-  const setStory = useCallback((k: number) => { setStoryRaw(k); setAlm(true);
-    if (k === 1) setP({ ...DEF });
-    if (k === 2) setP({ ...DEF, competitor: 1 });
-    if (k === 3) setP({ ...DEF, covid_scale: 0, funding_cut: 0, premium_pp: 0, income_hist: 0, shock_scen: 2 }); }, []);
-  const { now, other, busy, error } = useRun(p, alm, fb, cmp);
+  const [story, setStoryRaw] = useState(0), [labCap, setLabCap] = useState('');
+  // the guided tour (30 Nov 2026, replaces the three story buttons): step k sets its scenario; 0 leaves the tour (scenario stays)
+  const setStory = useCallback((k: number) => { setStoryRaw(k); if (k < 1 || k > BANK_TOUR.length) return;
+    const t = BANK_TOUR[k - 1]; setP({ ...DEF, ...t.params } as Params); setAlm(t.alm ?? true); }, []);
+  const toCanvas = useCallback((r: LabRun) => { setP({ ...DEF, ...r.overrides } as Params); setAlm(r.alm); setLabCap(r.caption); setStoryRaw(99); setLab(false); }, []);
+  const ctl = useMemo(() => ({ p: p as unknown as Record<string, number>, set: (k: string, v: number) => set(k as Key, v), alm, setAlm, def: DEF as unknown as Record<string, number> }), [p, alm]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const { now, other, ceoBase, busy, error } = useRun(p, alm, fb, cmp);
+  // the side panel opens by itself the first time a CEO makes a choice (its effect is shown there)
+  const opened = useRef(false);
+  useEffect(() => { if (ceoBase && !opened.current) { opened.current = true; setSide(true); } }, [ceoBase]);
   const dirty = JSON.stringify(p) !== JSON.stringify(DEF) || !alm || !fb;
   const panel = (part: Part) => <Panel part={part} p={p} set={set} alm={alm} setAlm={setAlm} fb={fb} setFb={setFb} run={now}/>;
   const variant: BankVariant = {
@@ -287,7 +300,7 @@ export function BankMode() {
   const sentence = s && now?.ok ? (alm && fb ? `With the desk on, the house price falls to ${pct(s.min_price_pct)}${o && other?.ok ? ` (${tag}: ${pct(o.min_price_pct)})` : ''} and peaks at ${pct(s.max_price_after_crisis_pct)} after the crisis (rebound${p.covid_scale ? ' and Covid boom' : ''}). The bank's Tier 1 never falls below ${f(s.min_tier1_pct, 1)}%${o && other?.ok ? ` (${tag}: ${f(o.min_tier1_pct, 1)}%)` : ''}.`
     : `House price at its lowest ${pct(s.min_price_pct)}; Tier 1 never below ${f(s.min_tier1_pct, 1)}%; mortgage rate ${f(s.mortgage_rate_range_pct[0], 2)}–${f(s.mortgage_rate_range_pct[1], 2)}%.`) : '';
   const broken = [now, other].filter((r): r is BankRun => !!r && !r.ok);
-  const legend = [{ name: alm ? (fb ? 'Desk on' : 'Desk on, market blind') : 'Rates frozen', color: C.now }, ...(other ? [{ name: COMPARE[cmp].legend, color: C.cmp, dash: 'dash' }] : [])];
+  const legend = [{ name: alm ? (fb ? 'Closed loop' : 'Closed loop, market blind') : 'Open loop (rates without feedback)', color: C.now }, ...(other ? [{ name: COMPARE[cmp].legend, color: C.cmp, dash: 'dash' }] : [])];
 
   const left = <div className="bank-left">
     <div className="left-head"><div><p className="eyebrow">Disturbances d and model choices</p><h3>Bank scenario</h3></div>{dirty && <button className="ghost small" onClick={() => { setP(DEF); setAlm(true); setFb(true); }}><RotateCcw size={14}/> Reset</button>}</div>
@@ -300,10 +313,11 @@ export function BankMode() {
   const top = slot && createPortal(<>
     {/* the control-loop view is hidden (Jesse, 26 Nov 2026: the bus view is the one to use); ?view=loop still opens it */}
     {loopUrl && <div className="seg bank-view-switch" role="tablist" aria-label="View">
-      <button role="tab" aria-selected={view === 'bus'} className={view === 'bus' ? 'on' : ''} onClick={() => setView('bus')}>Bus view</button>
+      <button role="tab" aria-selected={view === 'bus'} className={view === 'bus' ? 'on' : ''} onClick={() => setView('bus')}>Network view</button>
       <button role="tab" aria-selected={view === 'loop'} className={view === 'loop' ? 'on' : ''} onClick={() => setView('loop')}>Control-loop view</button>
     </div>}
     {view === 'bus' && <div ref={setBusSlot} className="bus-tools-slot"/>}
+    <button className={lab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={lab} onClick={() => setLab(v => !v)}>SOT lab</button>
     {busy && <LoaderCircle className="spin" size={16} aria-label="Running"/>}
   </>, slot);
   return <div className="bank-mode full">
@@ -312,11 +326,17 @@ export function BankMode() {
     {view === 'bus' && (scen ? <aside className="inspector left-dock bank-scen" aria-label="Scenario"><button className="dock-toggle" aria-label="Collapse scenario panel" title="Collapse" onClick={() => setScen(false)}><Minus size={14}/></button>{left}</aside>
       : <button className="dock-handle bank-handle" aria-label="Open scenario panel" title="Open scenario panel" onClick={() => setScen(true)}><ChevronRight size={16}/><span>Scenario</span></button>)}
     <div className="bank-main">
+    {lab && <SotLab onClose={() => setLab(false)} onCanvas={toCanvas}/>}
+    {welcome && <div className="backdrop" role="dialog" aria-modal="true" aria-label="Welcome"><div className="modal bank-welcome">
+      <p className="eyebrow">ALM Lab</p><h2>Two banks and the housing market, as one circuit</h2>
+      <p>See how a bank’s ALM desk steers its rates to keep its capital and funding on target, what its CEO can choose, and what happens when a competitor moves or a regulatory rate shock hits.</p>
+      <div className="welcome-actions"><button className="primary" onClick={() => { setWelcome(false); setStory(1); }}>Start the guided tour</button>
+        <button className="ghost" onClick={() => setWelcome(false)}>Explore on my own</button></div></div></div>}
     {error && <p className="notice bad">{error}</p>}
     {broken.length > 0 && <p className="notice bad">{broken.map(r => `${r === now ? 'This run' : 'The comparison'} runs away in ${((r.breakdown_year ?? 0) + YEAR0).toFixed(1)}`).join('; ')}: the desk raises rates, prices fall, Tier 1 falls further, the desk raises rates again. The model leaves its valid range there, so the lines stop.</p>}
 
     {view === 'bus' && (now?.result ? <BankBusView result={now.result} patch={patchMap} desk={<LiveDesk p={p} alm={alm}/>} toolsSlot={busSlot}
-      crisisOn={p.funding_cut > 0 || p.premium_pp > 0} shock={p.shock_scen} setShock={k => set('shock_scen', k)} alm={alm} setAlm={setAlm} story={story} setStory={setStory}/> : <section className="panel"><p className="muted">{busy || !error ? 'Running the bank netlist…' : 'No run.'}</p></section>)}
+      crisisOn={p.funding_cut > 0 || p.premium_pp > 0} shock={p.shock_scen} setShock={k => set('shock_scen', k)} alm={alm} setAlm={setAlm} story={story} setStory={setStory} caption={labCap} cinfo={{ desk: p.comp_desk > 0, target: p.comp_t1_target_pct, Kp: p.Kp_c, Ki: p.Ki_c, gap: p.competitor > 0 ? p.comp_gap_pp : 0, rmStep: p.comp_rm_pp, rsStep: p.comp_rs_pp, stepYear: p.step_year }} ctl={ctl} onAction={id => { if (id === 'sotlab') setLab(true); }}/> : <section className="panel"><p className="muted">{busy || !error ? 'Running the bank netlist…' : 'No run.'}</p></section>)}
     {view === 'loop' && <BankCtx.Provider value={variant}>
       {scenario && now?.result ? <ModelMap key="bank" scenario={scenario} result={now.result} pinned={null} busy={busy} run={() => {}} setFeedback={setAlm} update={() => {}} design={DESIGN} setDesign={() => {}} lag={0} left={left}/>
         : <section className="panel"><p className="muted">{busy || !error ? 'Running the bank netlist…' : 'No run.'}</p></section>}
@@ -324,6 +344,9 @@ export function BankMode() {
 
     </div>
     {side ? <aside className="inspector bank-side" aria-label="Results"><button className="dock-toggle" aria-label="Collapse panel" title="Collapse panel" onClick={() => setSide(false)}><Minus size={14}/></button>
+    {ceoBase && now && <section className="panel ceo-effect"><p className="eyebrow">Effect of the CEO’s choices</p>
+      <p className="muted small">The run with the CEO’s choices minus the same run without them; year 0 is the decision year ({(YEAR0 + p.step_year).toFixed(1)}).</p>
+      <ResponseView main={{ base: ceoBase as unknown as Run, step: now as unknown as Run }} compIn={p.competitor > 0} t0={p.step_year} compact/></section>}
     {sentence && <p className="bank-sentence">{sentence}</p>}
       {charts && now && <section className="panel">
       <Key_ items={legend}/>
@@ -340,15 +363,14 @@ export function BankMode() {
       <ul>
         <li><b>Engine:</b> a separate copy of the housing netlist with the bank added, run in ngspice. The housing model on the rest of the site is unchanged.</li>
         <li><b>Mortgage book:</b> dM/dt = θ·V·ℓ<sub>new</sub> − θ·M − M/T. V follows the house price, θ (movers) is lower when underwater, ℓ<sub>new</sub> is the smaller of the LTV limit and the LTI room. It replaces the netlist's outside mortgage input; the netlist's own debt integrator holds M.</li>
-        <li><b>Client rates:</b> mortgage rate = FTP + spread/2, savings rate = FTP − spread/2 (Menkveld eq. 3-4, 3-8, where the mortgage rate is his loan rate). The mortgage rate drives the netlist's mortgage interest (debt × rate), multiplied by the rate-channel strength. The savings rate drives the netlist's savings interest.</li>
+        <li><b>Client rates:</b> mortgage rate = FTP + spread/2, savings rate = FTP − spread/2. The mortgage rate drives the netlist's mortgage interest (debt × rate), multiplied by the rate-channel strength. The savings rate drives the netlist's savings interest.</li>
         <li><b>Bank:</b> deposits follow the savings rate; equity grows with net interest income minus losses on underwater mortgages; Tier 1 = equity / risk-weighted assets.</li>
         <li><b>Firm loans:</b> a short book (1.3 years) fed by the netlist's firm-loan port; firms borrow less when the loan rate rises, the firm-loan interest floats with it, and in the crisis part of the firm-credit cut reaches the bank and some firm loans default.</li>
-        <li><b>ALM Desk:</b> PI on the FTP rate for the NSFR (liquidity risk: long mortgages need more stable funding than short firm loans), PI on the spread for the Tier 1 capital ratio (solvency risk), as in Menkveld §3-2 and §3-3-2.</li>
+        <li><b>ALM Desk:</b> PI on the FTP rate for the NSFR (liquidity risk: long mortgages need more stable funding than short firm loans), PI on the spread for the Tier 1 capital ratio (solvency risk).</li>
         <li><b>Disturbances:</b> other banks withdraw part of their deposits and raise the premium (W-shaped, as the housing model's financial crisis); your bank lends less to firms and households when it loses funding (credit supply, Khwaja & Mian 2008; tighter credit lowers house prices as in DNB 2015); the Covid shock at the firms; the government's historical subsidy path and an optional step.</li>
       </ul>
-      <p className="muted note">Changes from Menkveld's set-up: the bank lends long mortgages as well as short loans to firms, and the liquidity target is the NSFR (his eq. 3-3) rather than the loan-to-deposit ratio; the crisis enters as a withdrawal of other banks' deposits. Checked against the Netherlands 2008–2014: the desk raises the mortgage rate (Dutch rates stayed about 1 pp above neighbouring countries), protects capital, and house prices fall. The bank channel alone gives about −7%; the −21% fall of 2008–2013 also had other causes. NSFR factors from Basel III: the deposits of other banks are short-term interbank funding and count 0%. Any funding gap is borrowed from the central bank at the crisis premium plus a 2 pp penalty; "Rates frozen" means the bank keeps its rates and absorbs that cost. The gains and the rate-channel strength are demo choices, not estimates.</p>
+      <p className="muted note">The bank lends long mortgages as well as short loans to firms; the liquidity target is the NSFR; the crisis enters as a withdrawal of other banks' deposits. Checked against the Netherlands 2008–2014: the desk raises the mortgage rate (Dutch rates stayed about 1 pp above neighbouring countries), protects capital, and house prices fall. The bank channel alone gives about −7%; the −21% fall of 2008–2013 also had other causes. NSFR factors from Basel III: the deposits of other banks are short-term interbank funding and count 0%. Any funding gap is borrowed from the central bank at the crisis premium plus a 2 pp penalty; "Rates frozen" means the bank keeps its rates and absorbs that cost. The gains and the rate-channel strength are demo choices, not estimates.</p>
     </details>
-    <p className="muted note">ALM structure, names and rate definitions after B.S.R. Menkveld, <i>Economic Engineering for Proactive Asset and Liability Management: Managing Liquidity and Solvency Risk with Process Control</i>, MSc thesis, TU Delft, 2025.</p>
     </aside>
       : <button className="dock-handle bank-handle" aria-label="Open panel" title="Open panel" onClick={() => setSide(true)}><ChevronLeft size={16}/><span>Panel</span></button>}
   </div>;

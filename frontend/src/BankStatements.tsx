@@ -2,7 +2,7 @@
 // Structure after Q. Emanuels' DynaBI statement network (statement blocks of sections and accounts; each account opens
 // into its formula, inputs and source); content after Menkveld (2025) Fig. 2-2/2-3 and the bank netlist
 // (backend/housing/bank_ledger.py). Values in model units (mortgage book 100 at the start), flows per year.
-import { useContext, useState, type ReactElement } from 'react';
+import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { AtContext, readTrace } from './ModelMap';
 import type { Ledger } from './types';
 
@@ -19,9 +19,14 @@ const RATIO_OVER: Record<string, string> = { tier1: 'rwa', nsfr: 'rsf', leverage
 // The signals from the statements into the metrics (what ALM Reporting reads off the sheet)
 export const KEY_INPUTS: [string, string][] = [['equity', 'equity'], ['mortgages', 'mortgages'], ['firm_loans', 'loans to firms'], ['savings', 'savings'], ['interbank', 'other banks'], ['assets', 'total assets'], ['net_profit', 'net profit']];
 
-export function BankStatements({ part = 'all', only, comp = false }: { part?: 'all' | 'statements' | 'ratios'; only?: string; comp?: boolean }) {  // comp: the competitor's statements
+export function BankStatements({ part = 'all', only, comp = false, compare = false, autoPlots }: { part?: 'all' | 'statements' | 'ratios'; only?: string; comp?: boolean; compare?: boolean; autoPlots?: string[] }) {  // comp: the competitor's statements; compare: plots show both banks (30 Nov 2026)
   const { result, at } = useContext(AtContext);
   const [all, setAll] = useState(false), [open, setOpen] = useState<Set<string>>(new Set()), [plots, setPlots] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Record<string, [number, number]>>({});
+  const [cmpK, setCmpK] = useState<Set<string>>(new Set());  // compare per plot card (30 Nov 2026)
+  // plots a tour step opens (account ids of this statement)
+  const autoKey = (autoPlots ?? []).join(',');
+  useEffect(() => { if (only && autoKey) setPlots(new Set(autoKey.split(',').map(id => `${only}/${id}`))); }, [only, autoKey]);
+  const other = comp ? 'Ledger:' : 'LedgerC:', hasOther = (id: string) => !!result && !!readTrace(result, other + id)?.some(x => x != null && x !== 0);
   const L: Ledger | undefined = comp ? result?.ledger_comp : result?.ledger, PRE = comp ? 'LedgerC:' : 'Ledger:';
   if (!result || !L) return <div className="stmt-empty">Run the simulation to see the statements.</div>;
   const val = (id: string) => { const t = readTrace(result, PRE + id); return t ? t[at] : undefined; };
@@ -58,8 +63,10 @@ export function BankStatements({ part = 'all', only, comp = false }: { part?: 'a
           const move = (e: PointerEvent) => setDrag(o => ({ ...o, [k]: [d0[0] + (e.clientX - x0) / z, d0[1] + (e.clientY - y0) / z] }));
           const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
           el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); }}>
-          <b>{a.label}</b><button aria-label={`Close plot ${a.label}`} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); togglePlot(k); }}>×</button></div>
-        <StmtPlot y={s} at={at} years={result.year} unit={a.unit} label={a.label} min={a.minimum}/></div>}</div>
+          <b>{a.label}</b>{hasOther(id) && <button className={'stmt-cmp' + (compare || cmpK.has(k) ? ' on' : '')} aria-pressed={compare || cmpK.has(k)} title={`Show ${comp ? 'My Bank' : 'the competitor'} on the same plot`} aria-label={`Compare ${a.label} with ${comp ? 'My Bank' : 'the competitor'}`}
+            onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setCmpK(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; }); }}>⇄ compare</button>}
+          <button aria-label={`Close plot ${a.label}`} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); togglePlot(k); }}>×</button></div>
+        <StmtPlot y={s} at={at} years={result.year} unit={a.unit} label={a.label} min={a.minimum} y2={compare || cmpK.has(k) ? readTrace(result!, other + id) ?? undefined : undefined} names={comp ? ['Competitor', 'My Bank'] : ['My Bank', 'Competitor']}/></div>}</div>
       {isOpen && <div className="stmt-drill">
         <div className="stmt-formula">{a.label} = {a.formula}</div>
         {a.inputs.filter(i => L.accounts[i]).map(i => row(i, k, depth + 1, RATIO_OVER[id] === i ? '÷' : MINUS[id]?.includes(i) ? '−' : '+'))}
@@ -109,21 +116,31 @@ export function BankStatements({ part = 'all', only, comp = false }: { part?: 'a
 }
 
 /** A line over the run with the Play cursor (clicked number on a statement). */
-export function StmtPlot({ y, at, years, unit, label, min }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number }) {
-  const W = 330, H = 96, pad = 6, ok = y.map(v => v ?? NaN), fin = ok.filter(Number.isFinite);
+// y2: the other bank's same account (compare); My Bank blue, the competitor amber, each in its own colour whichever box plots it
+export function StmtPlot({ y, at, years, unit, label, min, y2, names }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number; y2?: (number | null)[]; names?: [string, string] }) {
+  // compare with very different levels (My Bank 126% against 41%): both as an index, start = 100, so both moves show (30 Nov 2026)
+  const first = (a: number[]) => a.find(Number.isFinite) ?? NaN, raw1 = y.map(v => v ?? NaN), raw2 = y2?.map(v => v ?? NaN);
+  const f1 = first(raw1), f2 = raw2 ? first(raw2) : NaN;
+  const indexed = !!raw2 && Number.isFinite(f1) && Number.isFinite(f2) && f1 * f2 > 0 && Math.max(Math.abs(f1), Math.abs(f2)) > 2 * Math.min(Math.abs(f1), Math.abs(f2));
+  const W = 330, H = 96, pad = 6, ok = indexed ? raw1.map(v => 100 * v / f1) : raw1, ok2 = indexed ? raw2!.map(v => 100 * v / f2) : raw2, fin = [...ok, ...(ok2 ?? [])].filter(Number.isFinite);
   if (!fin.length) return null;
   let lo = Math.min(...fin, ...(min !== undefined ? [min] : [])), hi = Math.max(...fin, ...(min !== undefined ? [min] : [])); if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  // a minimum range of ±2.5% of the level (30 Nov 2026): a nearly flat line (0.92 to 0.93) no longer looks like a jump
+  { const mid = (hi + lo) / 2, half = Math.max((hi - lo) / 2, 0.025 * Math.abs(mid)); lo = mid - half; hi = mid + half; }
   const m = (hi - lo) * 0.1; lo -= m; hi += m;
   const sx = (i: number) => pad + i / (y.length - 1) * (W - 2 * pad), sy = (v: number) => H - 16 - (v - lo) / (hi - lo) * (H - 26);
-  const pts = (a: number, b: number) => ok.slice(a, b).map((v, i) => Number.isFinite(v) ? `${sx(a + i)},${sy(v)}` : '').filter(Boolean).join(' ');
+  const pts = (a: number, b: number, arr = ok) => arr.slice(a, b).map((v, i) => Number.isFinite(v) ? `${sx(a + i)},${sy(v)}` : '').filter(Boolean).join(' ');
+  const COLS: Record<string, string> = { 'My Bank': '#2e5d8f', Competitor: '#b9770e' }, c1 = ok2 && names ? COLS[names[0]] : undefined, c2 = names ? COLS[names[1]] : '#b9770e';
   const f = (v: number) => Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
   return <div className="stmt-plot"><svg width={W} height={H} role="img" aria-label={`${label} over time`}>
     {lo < 0 && hi > 0 && <line x1={pad} x2={W - pad} y1={sy(0)} y2={sy(0)} stroke="#d5dbd8"/>}
     {min !== undefined && <g><line x1={pad} x2={W - pad} y1={sy(min)} y2={sy(min)} stroke="#c0392b" strokeDasharray="4 3"/><text x={pad + 2} y={sy(min) - 3} className="mini-tick" fill="#c0392b">minimum {min}%</text></g>}
-    <polyline fill="none" style={{ stroke: "var(--plot, #3f9a1f)" }} strokeOpacity={0.25} strokeWidth={2} points={pts(0, y.length)}/>
-    <polyline fill="none" style={{ stroke: "var(--plot, #3f9a1f)" }} strokeWidth={2} points={pts(0, at + 1)}/>
-    {Number.isFinite(ok[at]) && <circle cx={sx(at)} cy={sy(ok[at])} r={3.5} style={{ fill: "var(--plot, #3f9a1f)" }}/>}
+    {ok2 && <><polyline fill="none" stroke={c2} strokeOpacity={0.25} strokeWidth={2} points={pts(0, y.length, ok2)}/><polyline fill="none" stroke={c2} strokeWidth={2} points={pts(0, at + 1, ok2)}/>
+      {Number.isFinite(ok2[at]) && <circle cx={sx(at)} cy={sy(ok2[at])} r={3.5} fill={c2}/>}</>}
+    <polyline fill="none" style={{ stroke: c1 ?? "var(--plot, #3f9a1f)" }} strokeOpacity={0.25} strokeWidth={2} points={pts(0, y.length)}/>
+    <polyline fill="none" style={{ stroke: c1 ?? "var(--plot, #3f9a1f)" }} strokeWidth={2} points={pts(0, at + 1)}/>
+    {Number.isFinite(ok[at]) && <circle cx={sx(at)} cy={sy(ok[at])} r={3.5} style={{ fill: c1 ?? "var(--plot, #3f9a1f)" }}/>}
     <text x={W - pad} y={11} textAnchor="end" className="mini-tick">{f(hi - m)}</text><text x={W - pad} y={H - 18} textAnchor="end" className="mini-tick">{f(lo + m)}</text>
     <text x={pad} y={H - 3} className="mini-tick">{years[0].toFixed(0)}</text><text x={W - pad} y={H - 3} textAnchor="end" className="mini-tick">{years[years.length - 1].toFixed(0)}</text>
-  </svg><small>{unit}</small></div>;
+  </svg><small>{indexed ? 'index, start = 100' : unit}{ok2 && names && <> · <b style={{ color: c1 }}>{names[0]} {Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'}</b> · <b style={{ color: c2 }}>{names[1]} {raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'}</b></>}</small></div>;
 }

@@ -14,7 +14,7 @@ async function watch(name) {
   const moved = {}; for (const k of Object.keys(seen[0])) { const vals = new Set(seen.map(s => s[k])); if (vals.size > 1) moved[k] = [...vals].slice(0, 3); }
   if (Object.keys(moved).length) fail.push({ name, moved });
 }
-await page.goto('http://127.0.0.1:8001/?mode=bank'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2500);
+await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2500);
 await watch('bus');
 // the diagram node must never be hidden during Play (a hidden node lets the mouse fall through to the pane: cursor flicker)
 { await page.getByRole('button', { name: /Play/ }).first().click();

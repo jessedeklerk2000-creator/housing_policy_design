@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 const out = process.argv[2] ?? 'e2e/shots';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } }); const errors = []; page.on('pageerror', e => errors.push(String(e)));
-await page.goto('http://127.0.0.1:8001/?mode=bank'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2000);
+await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2000);
 const r = await page.evaluate(() => ({ pageScroll: document.documentElement.scrollHeight > innerHeight + 2, toolsInHeader: !!document.querySelector('.topbar .bus-time'), 
   canvas: (() => { const c = document.querySelector('.bus-canvas').getBoundingClientRect(); return [Math.round(c.top), Math.round(c.bottom), innerHeight]; })() }));
 await page.getByRole('button', { name: 'Open scenario panel' }).click(); r.panelClosed = !(await page.locator('.bank-side').count()); r.panelOpens = 0; await page.getByRole('button', { name: 'Open panel' }).first().click(); await page.waitForTimeout(400); await page.waitForTimeout(600); r.scenario = await page.locator('.bank-scen .bank-left').count(); r.panelOpens = await page.locator('.bank-side .bank-grid3').count();

@@ -229,6 +229,7 @@ export default function App() {
       pair,
     };
   }, [result, pinned, catalogue, cbs, lag, cpb, showCpb, cpbScale, cpbShift]);
+  useEffect(() => { document.title = mode === 'bank' ? 'ALM Lab' : 'Housing Policy Lab'; }, [mode]);
   if (!s || !catalogue) return <main className="startup"><h1>Housing Policy Lab</h1><p>{error || 'Loading…'}</p></main>;
   const label = catalogue.presets[s.controller]?.label ?? 'Custom PID';
   // Scenario inputs: in the left dock of the model canvas.
@@ -347,8 +348,8 @@ export default function App() {
     finally { setShooting(false); }
   }
   return <>
-    <header className="topbar"><div className="brand"><span className="mark">H</span>Housing Policy Lab</div>
-      <div className="segmented small mode-switch" role="group" aria-label="Who controls" data-no-shot><button className={mode === 'gov' ? 'active' : ''} aria-pressed={mode === 'gov'} onClick={() => setMode('gov')}>Government controls</button><button className={mode === 'bank' ? 'active' : ''} aria-pressed={mode === 'bank'} onClick={() => { setGuide(null); setTour(null); setMode('bank'); }}>Bank controls</button></div>
+    <header className="topbar"><div className="brand"><span className="mark">{mode === 'bank' ? 'A' : 'H'}</span>{mode === 'bank' ? 'ALM Lab' : 'Housing Policy Lab'}</div>
+      {/* no Government / Bank switch (Jesse, 27 Nov 2026): the mode comes from the link (?mode=bank), as on the landing page */}
       {mode === 'bank' && <div id="bank-top-slot" className="bank-top-slot" data-no-shot/>}
       {mode === 'gov' && <div className="top-actions"><button className={guide ? "secondary" : "primary"} data-no-shot title="Where to click, one step at a time" disabled={busy} onClick={() => guide ? setGuide(null) : (seen(), goGuide(0))}>{guide ? "Leave guided tour" : "Guided tour"}</button><button className={tour ? "secondary" : "ghost"} data-no-shot title="The same story without the hand-holding: one click per step, for presenting" disabled={busy} onClick={() => tour ? setTour(null) : (setGuide(null), goTour(0))}>{tour ? "Leave presenter tour" : "Presenter tour"}</button><span className={'mode ' + (s.feedback ? 'closed' : 'open')}>{s.feedback ? 'Feedback on' : 'Feedback off'}</span><button className="ghost" data-no-shot title="Save the whole page as a high-resolution PNG (3x)" disabled={shooting} onClick={screenshot}>{shooting ? <LoaderCircle className="spin" size={16}/> : <Camera size={16}/>} Screenshot page</button><button className="ghost" onClick={() => setLibrary(true)}><FolderOpen size={16}/> Saved <b>{saved.length}</b></button></div>}</header>
     {mode === 'bank' ? <main className="workspace wide bank-full"><BankMode/></main> : <>

@@ -93,6 +93,32 @@ BANK_DEFAULTS = dict(
     # aggressive = it steers to a thin buffer: a Tier 1 target of 8% (2 pp above the 6% minimum; Claude's choice), so it
     # cuts its rate to grow until its buffer is thin, and a crisis then meets little room.
     comp_desk=1.0, Kp_c=0.5, Ki_c=0.5, comp_t1_target_pct=8.0,
+    # Switching between the banks at rate reset (Jesse, 30 Nov 2026: 'people see better rates and switch'). Before, only new
+    # lending (movers) chose a bank by the rate gap, so the existing books hardly moved. Now each year 1/T_fix of every book
+    # reaches the end of its fixed-rate period and chooses a bank by the same rate-gap rule (logit share s_c) as new lending.
+    # T_fix = 10 years: Dutch mortgages are mostly fixed for 10 years (see the yield-curve note above); Claude's choice to use
+    # it as the average time to the next reset. No penalty-free switching in between is modelled.
+    T_fix=10.0,
+    # Competitor's loans to firms (Jesse, 30 Nov 2026). Its firm book starts at Lfc0 = 10: the same firm-to-mortgage ratio as
+    # My Bank (40/100), Claude's choice. Firms split new loans between the banks by the firm-loan rate gap (same logit slope
+    # as mortgages); firm loans run 1.3 years, so the book reprices within about a year. Its rate u3c = u1c - 0.49 pp +
+    # (move of the 10-yr point - move of the 30-yr point) + its step, the rule of My Bank's u3. To keep its start Tier 1
+    # ratio, its start equity scales with the extra risk-weighted assets (firm loans at 100%); the extra assets are funded
+    # by other banks (Claude's choices, as the competitor's other sizes).
+    comp_Lf0=10.0, comp_rf_pp=0.0,
+    # Rate lab (open/closed-loop rate steps; Jesse, 27 Nov 2026, after the ALM meeting). All 0 by default, so the results
+    # above are unchanged. A step of x pp at step_year, added on top of what the desk sets (desk off: the rate is then the
+    # start rate + the step, open loop; desk on: the desk reacts to what the step does, closed loop).
+    #   step_rm_pp / step_rs_pp / step_rf_pp: my bank's mortgage (u1), savings (u2) and firm-loan (u3) rate
+    #   comp_rm_pp: the competitor's mortgage rate (needs competitor = 1)
+    #   comp_rs_pp: the competitor's (or, with competitor = 0, other banks') savings rate. Savers treat it as one more
+    #   alternative: my deposits move by eta_dep per pp of it, as against the market rate (Drechsler et al. 2017). With the
+    #   competitor on, the money my savers move goes to the competitor's deposits (Claude's choice: all of it; with the
+    #   competitor off it leaves the model, as for the market rate). Same one-year lag (tau_dep) both ways.
+    step_rm_pp=0.0, step_rs_pp=0.0, step_rf_pp=0.0, comp_rm_pp=0.0, comp_rs_pp=0.0, step_year=3.0,
+    # CEO choices (Jesse, 30 Nov 2026): a change of risk appetite, from step_year (the decision year) on: my Tier 1 and NSFR
+    # targets and the competitor's Tier 1 target move by these pp. The desk (closed loop) then steers to the new target.
+    ceo_t1_pp=0.0, ceo_nsfr_pp=0.0, ceo_c_t1_pp=0.0,
     gov_step=0.0, gov_year=5.0,  # government subsidy step (model units) and the year it starts
     # Firm loans (24 Nov 2026): a short stock fed by the netlist's firm-loan port I8 (30 a year), repaid in Lf0/30 years;
     # firms borrow eta_firm less per pp the loan rate is above its start; the loan interest B5 floats with the loan rate.
@@ -187,7 +213,25 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
     e["beta"] = b["comp_share_per_pp"] / (c0 * (1 - c0))         # slope at the start: comp_share_per_pp share per pp
     e["kD"] = (b["M0"] + b["Mc0"]) / b["M0"] if on_c else 1.0  # bank units per netlist debt unit
     rwc0 = rw_mortgage(e["ltv0"], b)
-    e["t1c_ref"] = b["comp_t1_target_pct"] / 100                     # the competitor's own (thin) Tier 1 target
+    # its firm book (comp_Lf0): start equity scaled to keep the start Tier 1, the extra assets funded by other banks
+    Lfc0 = b["comp_Lf0"] if on_c else 0.0
+    e["Lfc0"] = Lfc0
+    e["Ec0e"] = b["Ec0"] * (rwc0 * b["Mc0"] + b["rw_firm"] * Lfc0) / (rwc0 * b["Mc0"])
+    e["Wc0e"] = b["Wc0"] + Lfc0 - (e["Ec0e"] - b["Ec0"])
+    cf0 = Lfc0 / (b["Lf0"] + Lfc0) if on_c else 0.5
+    if 0 < cf0 < 1: e["a0f"] = float(np.log(cf0 / (1 - cf0))); e["betaf"] = b["comp_share_per_pp"] / (cf0 * (1 - cf0))
+    else: e["a0f"], e["betaf"] = -50.0, 0.0                      # no firm book: it takes no firm loans
+    e["kF"] = (b["Lf0"] + Lfc0) / b["Lf0"]                     # bank units of firm lending per unit of the netlist's firm-credit port
+    # the competitor's own (thin) Tier 1 target; 0 = hold its start ratio (rate lab: the competitor at rest until a step)
+    e["t1c_ref"] = b["comp_t1_target_pct"] / 100 if b["comp_t1_target_pct"] > 0 else e["Ec0e"] / (rwc0 * b["Mc0"] + b["rw_firm"] * Lfc0)
+    # its payout: as my bank's (pay0 x its equity / E0); with the Tier 1 target 0 (rate lab) its start profit instead, so
+    # that it is at rest until a step (Claude's choice; with pay0 its desk grew its share from 20% to 41% without any step)
+    e["payc"] = e["pay0"]
+    if on_c and b["comp_t1_target_pct"] <= 0:
+        rmc0, cashc0 = e["rm0"] - b["comp_gap_pp"] / 100, b["Depc0"] + e["Ec0e"] + e["Wc0e"] - b["Mc0"] - Lfc0
+        niic0 = (rmc0 * b["Mc0"] + (rmc0 + e["rf0"] - e["rm0"]) * Lfc0 + b["r_mkt"] * cashc0 - b["gap_penalty_pp"] / 100 * max(-cashc0, 0) - e["rs0"] * b["Depc0"]
+                 - (b["r_mkt"] + b["w_prem"]) * e["Wc0e"])
+        e["payc"] = (niic0 - b["loss_uw"] * e["uw0"] * b["Mc0"]) * b["E0"] / e["Ec0e"]
     e["rmavg0"] = e["rm0"] - (b["comp_gap_pp"] / 100 * c0 if on_c else 0.0)
     v = {**b, **e}
     g = lambda k: repr(float(v[k]))
@@ -195,6 +239,11 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
     S = lambda name, expr: f"B§bk_{name} 0 0 I={expr}"
     D1 = f"((ln(I(bk_ltv)/{g('ltv_split')})+{v['sigma_ltv'] ** 2 / 2!r})/{g('sigma_ltv')})"
     ts = T0 + YR * b["shock_year"]
+    tl = T0 + YR * b["step_year"]
+    # rate-lab / CEO step (decimal) from step_year on, phased in over a quarter (30 Nov 2026): an ideal jump of a rate made the
+    # interest currents jump, and a current jump through the netlist's inductors gave voltage spikes (V = L di/dt) on the
+    # firm-credit port (-124 on the loan-interest effort). Claude's choice: rates reach borrowers within about three months.
+    lab = lambda k: f"{v[k] / 100!r}*min(max((time-{tl!r})/{0.25 * YR!r},0),1)"
     rows = [
         S("dsh", f"{rate_shock(b, 0.25)!r}*u(time-{ts!r})"),                # rate shock: short end (3 months)
         S("dlg", f"{rate_shock(b, 30.0)!r}*u(time-{ts!r})"),                # rate shock: 30-year point (mortgages)
@@ -211,7 +260,13 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         # the housing netlist starts at rest with or without the competitor (B3)
         S("D", f"I(Mortgage_debt)*{e['kD']!r}"),
         S("M", "I(bk_D)-I(bk_Mc)"),                                          # the bank's own book
-        "B§Firm_book_flow 0 0 I=I(Firm_loans)-I(Firm_repayment)",                    # drawn: Net firm lending
+        # new firm loans (30 Nov 2026, two banks): the market's demand follows the average firm-loan rate; firms split it by
+        # the rate gap (s_f, logit as for mortgages). Without the competitor s_f = 0 and this is My Bank's old firm-loan source.
+        S("sf", f"{g('competitor')}/(1+exp(-({e['a0f']!r}+{e['betaf']!r}*100*(I(bk_rf)-I(bk_rfc)))))"),
+        S("fdem", f"max(1-{fb}*{g('eta_firm')}*((1-I(bk_sf))*I(bk_rf)+I(bk_sf)*I(bk_rfc)-{e['rf0']!r})*100,0.2)"),
+        S("fl_me", f"{v['firm_new0'] * e['kF']!r}*(1-I(bk_sf))*I(bk_lsf)*I(bk_fdem)"),
+        S("fl_c", f"{v['firm_new0'] * e['kF']!r}*I(bk_sf)*I(bk_lsfc)*I(bk_fdem)"),
+        "B§Firm_book_flow 0 0 I=I(bk_fl_me)-I(Firm_repayment)",                    # drawn: Net firm lending
         S("Lf", f"{g('Lf0')}+idt(I(Firm_book_flow))/{YR}"),                 # drawn: Firm loans (capacitor)
         f"B§Firm_repayment 0 0 I=I(bk_Lf)/{g('T_firm')}",                    # short: repaid in T_firm years
         S("V", f"{g('V0')}*I(bk_P)"),
@@ -229,8 +284,8 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("asf", f"{g('asf_dep')}*I(bk_Dep)+I(bk_E)+{g('asf_w')}*I(bk_W)"),   # available stable funding: liabilities x ASF factors
         S("rsf", f"{g('rsf_m')}*I(bk_M)+{g('rsf_f')}*I(bk_Lf)"),               # required stable funding: assets x RSF factors
         S("nsfr", "I(bk_asf)/I(bk_rsf)"),
-        S("nsfr_err", f"{g('nsfr_ref')}-I(bk_nsfr)"),
-        S("t1_err", f"{g('t1_ref')}-I(bk_t1)"),
+        S("nsfr_err", f"{g('nsfr_ref')}+{lab('ceo_nsfr_pp')}-I(bk_nsfr)"),   # target: ALCO start value + the CEO's change
+        S("t1_err", f"{g('t1_ref')}+{lab('ceo_t1_pp')}-I(bk_t1)"),
         S("ftp", f"{g('ftp0')}+{on}*({g('Kp_ftp')}*I(bk_nsfr_err)+{g('Ki_ftp')}*idt(I(bk_nsfr_err))/{YR})"),
         S("s", f"{g('s0')}+{on}*({g('Kp_s')}*I(bk_t1_err)+{g('Ki_s')}*idt(I(bk_t1_err))/{YR})"),
         # Treasury: the funding cost (FTP) per maturity = the desk's FTP + the move of the risk-free curve at that maturity,
@@ -238,14 +293,18 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("ftp30", f"I(bk_ftp)+I(bk_rfr30)-{v['r_mkt'] + v['tp30']!r}"),
         S("ftp10", f"I(bk_ftp)+I(bk_rfr10)-{v['r_mkt'] + v['tp10']!r}"),
         S("ftp_on", f"I(bk_ftp)+I(bk_rmk)-{g('r_mkt')}"),
-        S("rm", "I(bk_ftp30)+I(bk_s)/2"),                                     # u1 mortgage rate (Menkveld eq. 3-4, 3-8): the 30-year FTP
-        S("rf", f"I(bk_ftp10)+I(bk_s)/2+{e['rf0'] - e['rm0']!r}"),            # u3 firm-loan rate: the 10-year FTP
+        S("rm", f"I(bk_ftp30)+I(bk_s)/2+{lab('step_rm_pp')}"),                                     # u1 mortgage rate (Menkveld eq. 3-4, 3-8): the 30-year FTP
+        S("rf", f"I(bk_ftp10)+I(bk_s)/2+{e['rf0'] - e['rm0']!r}+{lab('step_rf_pp')}"),            # u3 firm-loan rate: the 10-year FTP
         # u2 savings rate: overnight; savers get only dep_beta of a move of the short rate
-        S("rs", f"I(bk_ftp)-I(bk_s)/2+{g('dep_beta')}*(I(bk_rmk)-{g('r_mkt')})"),
+        S("rs", f"I(bk_ftp)-I(bk_s)/2+{g('dep_beta')}*(I(bk_rmk)-{g('r_mkt')})+{lab('step_rs_pp')}"),
+        S("dcs", lab("comp_rs_pp")),                                          # the competitor's savings-rate step
         S("theta", f"{g('theta0')}*(1-{g('uw_mobility')}*I(bk_uw))"),
-        S("lti", f"{g('lti0')}*{_annuity('I(bk_rm)')}/{_annuity(g('rm0'))}/I(bk_P)"),
+        # borrowing room (30 Nov 2026): at the rate new borrowers pay, both banks weighted by their share of new lending
+        # (without the competitor s_c = 0: My Bank's rate, as before); at the start that is the market's average rate
+        S("rnew", "(1-I(bk_sc))*I(bk_rm)+I(bk_sc)*I(bk_rmc)"),
+        S("lti", f"{g('lti0')}*{_annuity('I(bk_rnew)')}/{_annuity(repr(e['rmavg0']))}/I(bk_P)"),
         S("lnew", f"-{g('soft')}*ln(exp(-{g('ltv_cap')}/{g('soft')})+exp(-I(bk_lti)/{g('soft')}))"),
-        f"B§Deposit_flow 0 0 I=({g('Dep0')}*(1+{g('eta_dep')}*(I(bk_rs)-{g('rs0')}-(I(bk_rmk)-{g('r_mkt')}))*100)-I(bk_Dep))/{g('tau_dep')}",  # vs the market rate  # drawn: Inflow
+        f"B§Deposit_flow 0 0 I=({g('Dep0')}*(1+{g('eta_dep')}*(I(bk_rs)-{g('rs0')}-(I(bk_rmk)-{g('r_mkt')})-I(bk_dcs))*100)-I(bk_Dep))/{g('tau_dep')}",  # vs the market rate  # drawn: Inflow
         S("Dep", f"{g('Dep0')}+idt(I(Deposit_flow))/{YR}"),                 # drawn: Deposits (capacitor)
         # lending supply (26 Nov 2026): the bank lends credit_supply % less per 1% of funding lost (Khwaja & Mian 2008)
         S("lsf", f"max(1-{fb}*{g('credit_supply')}*(1-(I(bk_Dep)+I(bk_W))/{v['Dep0'] + v['W0']!r}),0.2)"),
@@ -253,25 +312,37 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         # ---- competitor bank (B3; competitor=0: all of it zero)
         # its own rate, fixed: 0.3 pp below the bank's start rate (it has no ALM desk). Tied to the bank's rate, it followed the
         # bank's desk into a price war and failed without any crisis (Jesse, 26 Nov 2026: it should not)
-        S("t1c_err", f"{g('competitor')}*({e['t1c_ref']!r}-I(bk_t1c))"),
+        S("t1c_err", f"{g('competitor')}*({e['t1c_ref']!r}+{lab('ceo_c_t1_pp')}-I(bk_t1c))"),
         # its own desk, never below its marginal funding cost (deposits of other banks: market rate + premium) + 0.2 pp:
         # it grows to its thin buffer, it does not lend at a loss (Claude's choice)
-        S("rmc", f"max({e['rm0']!r}-{v['comp_gap_pp'] / 100!r}*u(time-{T0!r})+I(bk_rfr30)-{v['r_mkt'] + v['tp30']!r}"
-                 f"+{g('comp_desk')}*u(time-{T0!r})*({g('Kp_c')}*I(bk_t1c_err)+{g('Ki_c')}*idt(I(bk_t1c_err)*u(time-{T0!r}))/{YR}),"
-                 f"I(bk_rmk)+I(bk_prem)+0.002)"),     # sharper from year 0 (not in the warm-up before it)
+        # its rate before the floor; the integrator has anti-windup (30 Nov 2026): it holds while the floor binds and the error
+        # pushes the rate further down (without it, it wound far below the floor and a CEO's rate step did nothing)
+        S("ic", f"idt(I(bk_t1c_err)*u(time-{T0!r})*(1-u(I(bk_rmc_fl)-I(bk_rmc_in))*u(-I(bk_t1c_err))))/{YR}"),
+        S("rmc_fl", "I(bk_rmk)+I(bk_prem)+0.002"),                          # floor: marginal funding cost + 0.2 pp
+        S("rmc_in", f"{e['rm0']!r}-{v['comp_gap_pp'] / 100!r}*u(time-{T0!r})+I(bk_rfr30)-{v['r_mkt'] + v['tp30']!r}"
+                    f"+{lab('comp_rm_pp')}+{g('comp_desk')}*u(time-{T0!r})*({g('Kp_c')}*I(bk_t1c_err)+{g('Ki_c')}*I(bk_ic))"),  # sharper from year 0
+        S("rmc", "max(I(bk_rmc_in),I(bk_rmc_fl))"),
+        # u3c, its firm-loan rate at the 10-year point: u1c - 0.49 pp + (10-yr move - 30-yr move) + its step (My Bank's rule)
+        S("rfc", f"I(bk_rmc)+{e['rf0'] - e['rm0']!r}+I(bk_rfr10)-{v['r_mkt'] + v['tp10']!r}-(I(bk_rfr30)-{v['r_mkt'] + v['tp30']!r})+{lab('comp_rf_pp')}"),
         S("sc", f"{g('competitor')}/(1+exp(-({e['a0']!r}+{e['beta']!r}*100*(I(bk_rm)-I(bk_rmc)))))"),   # its share of new lending
         S("lsfc", f"max(1-{fb}*{g('credit_supply')}*{v['Wc0'] / (v['Depc0'] + v['Wc0'])!r}*{g('funding_cut')}*I(bk_shape),0.2)"),
-        "B§Comp_flow 0 0 I=" + f"I(bk_sc)*I(bk_theta)*I(bk_V)*I(bk_lnew)*I(bk_lsfc)-I(bk_theta)*I(bk_Mc)-I(bk_Mc)/{b['T_amort']!r}",
+        # + switching at rate reset: 1/T_fix of the market's book resets each year and chooses a bank by s_c
+        "B§Comp_flow 0 0 I=" + f"I(bk_sc)*I(bk_theta)*I(bk_V)*I(bk_lnew)*I(bk_lsfc)-I(bk_theta)*I(bk_Mc)-I(bk_Mc)/{b['T_amort']!r}+(I(bk_sc)*I(bk_D)-I(bk_Mc))/{g('T_fix')}",
         S("Mc", f"{g('competitor')}*{g('Mc0')}+idt(I(Comp_flow))/{YR}"),
-        S("Wc", f"{g('competitor')}*max({g('Wc0')}+I(bk_Mc)-{g('Mc0')},0)*(1-{g('funding_cut')}*I(bk_shape))"),  # growth funded by other banks
-        S("Depc", f"{g('competitor')}*{g('Depc0')}"),
-        S("cashc", "I(bk_Depc)+I(bk_Ec)+I(bk_Wc)-I(bk_Mc)"),
-        S("niic", f"I(bk_rmc)*I(bk_Mc)+I(bk_rmk)*I(bk_cashc)-{v['gap_penalty_pp'] / 100!r}*max(-I(bk_cashc),0)-I(bk_rs)*I(bk_Depc)-(I(bk_rmk)+I(bk_prem))*I(bk_Wc)"),
-        f"B§Comp_profit 0 0 I=I(bk_niic)-{g('loss_uw')}*I(bk_uw)*I(bk_Mc)-{g('pay0')}*I(bk_Ec)/{g('E0')}",
-        S("Ec", f"{g('competitor')}*{g('Ec0')}+idt(I(Comp_profit))/{YR}"),
-        S("t1c", f"I(bk_Ec)/max(I(bk_rw_m)*I(bk_Mc),1e-6)"),
-        S("nsfrc", f"({g('asf_dep')}*I(bk_Depc)+I(bk_Ec)+{g('asf_w')}*I(bk_Wc))/max({g('rsf_m')}*I(bk_Mc),1e-6)"),
-        S("ltdc", "I(bk_Mc)/max(I(bk_Depc),1e-6)"),
+        S("Wc", f"{g('competitor')}*max({e['Wc0e']!r}+I(bk_Mc)-{g('Mc0')}+I(bk_Lfc)-{e['Lfc0']!r},0)*(1-{g('funding_cut')}*I(bk_shape))"),  # growth funded by other banks
+        "B§Comp_firm_flow 0 0 I=" + f"I(bk_fl_c)-I(bk_Lfc)/{g('T_firm')}",          # its firm book: new loans - repayment
+        S("Lfc", f"{e['Lfc0']!r}+idt(I(Comp_firm_flow))/{YR}"),
+        # the competitor's savings: start + what my savers move to it after its savings-rate step (one-year lag)
+        f"B§Comp_dep_flow 0 0 I={g('competitor')}*({g('Dep0')}*{g('eta_dep')}*I(bk_dcs)*100-(I(bk_Depc)-{g('Depc0')}))/{g('tau_dep')}",
+        S("Depc", f"{g('competitor')}*{g('Depc0')}+idt(I(Comp_dep_flow))/{YR}"),
+        S("rsc", "I(bk_rs)+I(bk_dcs)"),                                      # its savings rate: mine + its step
+        S("cashc", "I(bk_Depc)+I(bk_Ec)+I(bk_Wc)-I(bk_Mc)-I(bk_Lfc)"),
+        S("niic", f"I(bk_rmc)*I(bk_Mc)+I(bk_rfc)*I(bk_Lfc)+I(bk_rmk)*I(bk_cashc)-{v['gap_penalty_pp'] / 100!r}*max(-I(bk_cashc),0)-I(bk_rsc)*I(bk_Depc)-(I(bk_rmk)+I(bk_prem))*I(bk_Wc)"),
+        f"B§Comp_profit 0 0 I=I(bk_niic)-{g('loss_uw')}*I(bk_uw)*I(bk_Mc)-{g('payc')}*I(bk_Ec)/{g('E0')}",
+        S("Ec", f"{g('competitor')}*{e['Ec0e']!r}+idt(I(Comp_profit))/{YR}"),
+        S("t1c", f"I(bk_Ec)/max(I(bk_rw_m)*I(bk_Mc)+{g('rw_firm')}*I(bk_Lfc),1e-6)"),
+        S("nsfrc", f"({g('asf_dep')}*I(bk_Depc)+I(bk_Ec)+{g('asf_w')}*I(bk_Wc))/max({g('rsf_m')}*I(bk_Mc)+{g('rsf_f')}*I(bk_Lfc),1e-6)"),
+        S("ltdc", "(I(bk_Mc)+I(bk_Lfc))/max(I(bk_Depc),1e-6)"),
         S("sharec", "I(bk_Mc)/I(bk_D)"),
         S("lsfm", "(1-I(bk_sc))*I(bk_lsf)+I(bk_sc)*I(bk_lsfc)"),           # the market's credit supply (new-lending weighted)
         S("rmavg", "(I(bk_M)*I(bk_rm)+I(bk_Mc)*I(bk_rmc))/I(bk_D)"),        # what households pay on average
@@ -318,10 +389,10 @@ def lines(b: dict, alm_on: bool = True, housing_feedback: bool = True) -> tuple[
         elif l.startswith("I8 "):  # firm-loan port: the netlist's credit path stays as the crisis clock only
             pwl = l.split(None, 3)[3]
             out.append(f"I§Crisis_timing 0 0 {pwl}")
-            l = (f"B§Firm_loans 0 N008 I={b['firm_new0']!r}*I(bk_lsf)"
-                 f"*max(1-{fb}*{b['eta_firm']!r}*(I(bk_rf)-{e['rf0']!r})*100,0.2)")
+            l = f"B§Firm_loans 0 N008 I=(I(bk_fl_me)+I(bk_fl_c))/{e['kF']!r}"   # the market's new firm loans (index: My Bank's units without the competitor)
         elif l.startswith("B5 "):  # firm-loan interest floats with the loan rate and the firm-loan stock
-            l = f"B5 N001 N003 I=10*I(bk_Lf)/{b['Lf0']!r}*(1+{fb}*(I(bk_rf)/{e['rf0']!r}-1))+0.001*idt(I(I1))"
+            l = (f"B5 N001 N003 I=10*(I(bk_Lf)*(1+{fb}*(I(bk_rf)/{e['rf0']!r}-1))+I(bk_Lfc)*(1+{fb}*(I(bk_rfc)/{e['rf0']!r}-1)))"
+                 f"/{b['Lf0'] + e['Lfc0']!r}+0.001*idt(I(I1))")   # both banks' firm loans
         elif l.startswith("B2 "):
             l = f"B2 0 N011 I=5*I(bk_rs)/{e['rs0']!r}+0.000*idt(I(V4))"   # savings interest follows the savings rate
         elif l.startswith("I§Owner_occupied_subsidies "):
@@ -345,7 +416,8 @@ SIGNALS = {  # output name: (trace, scale)
     "savings_interest": ("I(L15)", 1), "subsidy": ("I(Gov_step)", 1), "subsidy_hist": ("I(Owner_occupied_subsidies)", 1), "crisis": ("I(Bk_shape)", 100), "covid": ("covid", 1),
     # competitor bank (B3; zero while it is off)
     "comp_share_pct": ("I(Bk_sharec)", 100), "comp_tier1_pct": ("I(Bk_t1c)", 100), "comp_nsfr_pct": ("I(Bk_nsfrc)", 100), "comp_ltd_pct": ("I(Bk_ltdc)", 100),
-    "comp_book": ("I(Bk_mc)", 1), "comp_equity": ("I(Bk_ec)", 1), "comp_mortgage_rate_pct": ("I(Bk_rmc)", 100),
+    "comp_book": ("I(Bk_mc)", 1), "comp_firm_loans": ("I(Bk_lfc)", 1), "comp_firm_rate_pct": ("I(Bk_rfc)", 100), "comp_firm_share_pct": ("I(Bk_sf)", 100), "comp_deposits": ("I(Bk_depc)", 1), "comp_savings_rate_pct": ("I(Bk_rsc)", 100),
+    "nii": ("I(Bk_nii)", 1), "interbank": ("I(Bk_ib_pos)", 1), "firm_rate_pct": ("I(Bk_rf)", 100), "comp_equity": ("I(Bk_ec)", 1), "comp_mortgage_rate_pct": ("I(Bk_rmc)", 100),
 }
 
 
@@ -380,10 +452,19 @@ def simulate(overrides: dict | None = None, alm_on: bool = True, housing_feedbac
         except ValueError:  # a run that breaks down has non-finite values; the canvas then shows no values
             run_result = None
         if run_result:  # ratios and rates in percent on the canvas (Tier 1 16.3, not 0.163); r = the Tier 1 target
-            for k in ("I(Bk_t1)", "I(Bk_ltf)", "I(Bk_rm)", "I(Bk_rs)", "I(Bk_ftp)", "I(Bk_s)", "I(Bk_uw)", "I(Bk_ltv)", "I(Bk_ltf_err)", "I(Bk_t1_err)", "I(Bk_rate)", "I(Bk_nsfr)", "I(Bk_nsfr_err)", "I(Bk_t1c)", "I(Bk_nsfrc)", "I(Bk_ltdc)", "I(Bk_sharec)", "I(Bk_rmc)", "I(Bk_rmk)", "I(Bk_rf)", "I(Bk_ftp30)", "I(Bk_ftp10)", "I(Bk_ftp_on)", "I(Bk_rfr10)", "I(Bk_rfr30)"):
+            for k in ("I(Bk_t1)", "I(Bk_ltf)", "I(Bk_rm)", "I(Bk_rs)", "I(Bk_ftp)", "I(Bk_s)", "I(Bk_uw)", "I(Bk_ltv)", "I(Bk_ltf_err)", "I(Bk_t1_err)", "I(Bk_rate)", "I(Bk_nsfr)", "I(Bk_nsfr_err)", "I(Bk_t1c)", "I(Bk_nsfrc)", "I(Bk_ltdc)", "I(Bk_sharec)", "I(Bk_rmc)", "I(Bk_rsc)", "I(Bk_rfc)", "I(Bk_sf)", "I(Bk_rmk)", "I(Bk_rf)", "I(Bk_ftp30)", "I(Bk_ftp10)", "I(Bk_ftp_on)", "I(Bk_rfr10)", "I(Bk_rfr30)"):
                 if k in run_result["traces"]:
-                    run_result["traces"][k] = [round(x * 100, 4) for x in run_result["traces"][k]]
-            run_result["traces"]["Bank_target_t1"] = [round(100 * e["t1_ref"], 4)] * len(run_result["year"])
+                    # from the raw solver output, not from the 4-decimal traces: a ratio of 0.2001 x 100 moved in steps
+                    # of 0.01 pp, a staircase in small moves (competitor's market share, 27 Nov 2026)
+                    raw_k = next((r for r in tr if r.lower() == k.lower()), None)
+                    if raw_k is not None:
+                        yr = np.asarray(run_result["year"], dtype=float) - YEAR_AT_RAW_ZERO
+                        run_result["traces"][k] = [round(float(x) * 100, 4) for x in np.interp(yr, tr["time"] / YR, np.nan_to_num(tr[raw_k]))]
+                    else:
+                        run_result["traces"][k] = [round(x * 100, 4) for x in run_result["traces"][k]]
+            after = (np.asarray(run_result["year"], dtype=float) - YEAR_AT_RAW_ZERO) >= b["step_year"]   # the CEO's decision year
+            run_result["traces"]["Bank_target_t1"] = [round(100 * e["t1_ref"] + b["ceo_t1_pp"] * a, 4) for a in after]
+            run_result["traces"]["Comp_target_t1"] = [round(100 * e["t1c_ref"] + b["ceo_c_t1_pp"] * a, 4) for a in after]
             yrs0 = np.asarray(run_result["year"], dtype=float) - YEAR_AT_RAW_ZERO
             for T, tp in ((0, 0.0), (2, b["tp2"]), (5, b["tp5"]), (10, b["tp10"]), (20, b["tp20"]), (30, b["tp30"])):  # B2: the yield curve (%), 0-30 years
                 dR = rate_shock(b, max(T, 0.25)) * (yrs0 >= b["shock_year"])     # + the rate shock from shock_year on
@@ -392,7 +473,7 @@ def simulate(overrides: dict | None = None, alm_on: bool = True, housing_feedbac
             # channels (target minus measured). The FTP controller uses the opposite sign (loan-to-deposit above target -> FTP up).
             tt = run_result["traces"]
             tt["Bank_target_ltd"] = [round(100 * e["ltf_ref"], 4)] * len(run_result["year"])
-            tt["Bank_target_nsfr"] = [round(100 * e["nsfr_ref"], 4)] * len(run_result["year"])
+            tt["Bank_target_nsfr"] = [round(100 * e["nsfr_ref"] + b["ceo_nsfr_pp"] * a, 4) for a in after]
             if "I(Bk_nsfr_err)" in tt:
                 tt["Bank_dev_nsfr"] = list(tt["I(Bk_nsfr_err)"])
             # ALM Reporting (25 Nov 2026): the statements on the canvas's own time grid, read by the Play cursor
@@ -452,7 +533,8 @@ RANGES = {"funding_cut": (0.0, 1.0), "premium_pp": (0.0, 4.0), "k_rate": (1.0, 9
           "uw_mobility": (0.0, 0.5), "theta0": (0.03, 0.10), "sigma_ltv": (0.25, 0.6),
           "gov_step": (-20.0, 20.0), "gov_year": (1.0, 25.0), "covid_scale": (0.0, 2.0), "hist_subsidy": (0.0, 10.0),
           "credit_supply": (0.0, 1.5), "k_credit": (0.0, 400.0), "eta_firm": (0.0, 0.30),
-          "competitor": (0.0, 1.0), "shock_scen": (0.0, 6.0), "income_hist": (0.0, 1.0), "shock_year": (1.0, 25.0), "comp_desk": (0.0, 1.0), "Kp_c": (0.0, 3.0), "Ki_c": (0.0, 3.0), "comp_t1_target_pct": (6.0, 14.0), "comp_gap_pp": (0.0, 1.0), "comp_share_per_pp": (0.0, 3.0)}
+          "step_rm_pp": (-2.0, 2.0), "step_rs_pp": (-2.0, 2.0), "step_rf_pp": (-2.0, 2.0), "comp_rm_pp": (-2.0, 2.0), "comp_rs_pp": (-2.0, 2.0), "step_year": (1.0, 25.0), "ceo_t1_pp": (-4.0, 4.0), "ceo_nsfr_pp": (-30.0, 30.0), "ceo_c_t1_pp": (-4.0, 4.0), "T_fix": (3.0, 30.0), "comp_rf_pp": (-2.0, 2.0), "comp_Lf0": (0.0, 40.0),
+          "competitor": (0.0, 1.0), "shock_scen": (0.0, 6.0), "income_hist": (0.0, 1.0), "shock_year": (1.0, 25.0), "comp_desk": (0.0, 1.0), "Kp_c": (0.0, 3.0), "Ki_c": (0.0, 3.0), "comp_t1_target_pct": (0.0, 14.0), "comp_gap_pp": (0.0, 1.0), "comp_share_per_pp": (0.0, 3.0)}
 
 
 @lru_cache(maxsize=256)

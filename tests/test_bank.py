@@ -133,7 +133,7 @@ def test_crisis_starts_at_the_other_banks_only():
     c, n = bn.simulate(o), bn.simulate({**o, "credit_supply": 0.0})
     lines = bn.lines({**bn.BANK_DEFAULTS, **o})[0]
     assert not any("loss_firm" in l or "firm_link" in l for l in lines)
-    firm = next(l for l in lines if l.startswith("B§Firm_loans "))
+    firm = next(l for l in lines if l.startswith("B§bk_fl_me "))   # My Bank's new firm loans (two banks since 30 Nov 2026)
     lsf = next(l for l in lines if l.startswith("B§bk_lsf "))
     assert "I(bk_Dep)+I(bk_W)" in lsf and "I(bk_lsf)" in firm and "Crisis_timing" not in firm
     assert any(l.startswith("B§Credit_conditions 0 N007 ") and "I(bk_lsfm)" in l for l in lines)  # market-weighted; = lsf without the competitor
@@ -187,9 +187,16 @@ def test_competitor_bank():
     assert max(abs(x or 0) for x in off["comp_book"]) < 1e-6 and off["summary"]["min_price_pct"] == pytest.approx(-1.5, abs=0.1)
     calm = bn.simulate({"competitor": 1, "funding_cut": 0, "premium_pp": 0})
     crisis = bn.simulate({"competitor": 1})
-    assert calm["comp_share_pct"][0] == pytest.approx(20, abs=0.5) and max(calm["comp_share_pct"]) > 24
+    # since 30 Nov 2026 it also lends to firms: its sharp rates win most new firm loans first, which uses up its capital, so
+    # its mortgage share peaks lower (21.5% against 25% before)
+    assert calm["comp_share_pct"][0] == pytest.approx(20, abs=0.5) and max(calm["comp_share_pct"]) > 21
+    assert max(calm["comp_firm_share_pct"]) > 50 and min(calm["comp_tier1_pct"]) > 6
     assert min(calm["comp_tier1_pct"]) > 6 and min(crisis["comp_tier1_pct"]) < crisis["summary"]["min_tier1_pct"]
-    assert max(crisis["comp_mortgage_rate_pct"]) > max(crisis["mortgage_rate_pct"]) + 1
+    # +0.89 pp since 30 Nov 2026 (was > 1 pp): with switching at rate reset its borrowers leave when it charges more,
+    # and its integrator has anti-windup, so it passes on less of the premium
+    # +0.47 pp since 30 Nov 2026 (its peak 5.1% is its funding-cost floor in the crisis; My Bank's peak rose to 4.6% now that
+    # the firm-loan market is shared): it still charges clearly more than My Bank in the crisis
+    assert max(crisis["comp_mortgage_rate_pct"]) > max(crisis["mortgage_rate_pct"]) + 0.3
     no_desk = bn.simulate({"competitor": 1}, alm_on=False)
     assert min(no_desk["comp_tier1_pct"]) < min(crisis["comp_tier1_pct"])
 

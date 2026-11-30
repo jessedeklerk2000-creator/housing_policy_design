@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 const out = process.argv[2] ?? 'e2e/shots';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1700, height: 1050 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
-await page.goto('http://127.0.0.1:8001/?mode=bank');
+await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0');
 await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2000);
 const click = async name => { await page.getByRole('button', { name }).first().dispatchEvent('click'); await page.waitForTimeout(500); };
 await click('Expand My Bank'); await click('Expand Treasury'); await click('Expand Accounting');

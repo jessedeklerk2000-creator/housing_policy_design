@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 const out = process.argv[2] ?? 'e2e/shots';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1700, height: 1050 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
-await page.goto('http://127.0.0.1:8001/?mode=bank'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2500);
+await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2500);
 const desk = await page.getByRole('group', { name: 'ALM desk' }).count();
 await page.getByLabel('Rate shock (SOT)').selectOption('parallel_up'); await page.waitForTimeout(8000);
 await page.locator('.bus-wires polyline', { has: page.locator('title', { hasText: 'Rate shock' }) }).first().dispatchEvent('click'); await page.waitForTimeout(600);

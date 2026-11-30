@@ -8,12 +8,14 @@
 // u); here the rails carry each flow's port and return terminal. Values come from the same ngspice run.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ReactFlow, ReactFlowProvider, Controls, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
-import { Minus, Pause, Play, Plus } from 'lucide-react';
+import { ChartLine, ChevronLeft, ChevronRight, Minus, Pause, Play, Plus, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { api } from './api';
 import { AtContext, readTrace } from './ModelMap';
 import { AgentCircuit, inputPath } from './Schematic';
 import { BankStatements, KEY_INPUTS, StmtPlot } from './BankStatements';
+import { CompDeskBoard, CompOpsBoard } from './BankBoards';
+import { BANK_TOUR } from './BankTour';
 import type { MapData, Result, Scenario, Selection } from './types';
 
 type R = { x: number; y: number; w: number; h: number };
@@ -31,30 +33,63 @@ const STMT_OPEN: Record<string, P> = { cf: [380, HEAD + 330], inc: [380, HEAD + 
 type Bus = { id: string; label: string; color: string; a: string; b: string; flows: string[]; k?: number; n?: number };
 // Feedback round 2 (A6, M. Mendel): no green or light blue in the bank view. Money a dark neutral (the moving dots show
 // what flows), real goods brown, every signal one accent violet.
-const REAL = '#a8660c', MONEY = '#3b3b46', SIG = '#5b3f8f';
+const REAL = '#a8660c', MONEY = '#3b3b46', SIG = '#5b3f8f', FB_OFF = '#b03a2e';  // FB_OFF: an open feedback loop
 // Every bus its own colour (Jesse, 26 Nov 2026), Okabe-Ito based (distinct under colour-vision deficiency), darker for lines
 const BUSES: Bus[] = [
-  { id: 'houses', label: 'Houses bus (#)', color: '#a8660c', a: 'constructors', b: 'investors', flows: ['houses'], k: 0, n: 2 },
-  { id: 'construction', label: 'Construction-payments bus (€)', color: '#7a5a3a', a: 'constructors', b: 'investors', flows: ['construction_cost'], k: 1, n: 2 },
-  { id: 'services', label: 'Housing-services bus (m²)', color: '#d55e00', a: 'investors', b: 'households', flows: ['rental_services', 'owner_services'], k: 0, n: 2 },
-  { id: 'rent', label: 'Rent bus (€)', color: '#9b4f96', a: 'investors', b: 'households', flows: ['rent', 'imputed_rent'], k: 1, n: 2 },
-  { id: 'goods', label: 'Goods bus (#)', color: '#6b7f1a', a: 'firms', b: 'households', flows: ['goods'], k: 0, n: 2 },
-  { id: 'income', label: 'Consumption-and-income bus (€)', color: '#3a8fc4', a: 'firms', b: 'households', flows: ['consumption', 'income'], k: 1, n: 2 },
-  { id: 'mortgage', label: 'Mortgage bus (€)', color: '#0072b2', a: 'investors', b: 'bank', flows: ['mortgages', 'mortgage_interest'] },
-  { id: 'deposit', label: 'Deposit bus (€)', color: '#009e73', a: 'households', b: 'bank', flows: ['savings', 'savings_interest'] },
-  { id: 'firm', label: 'Firm-credit bus (€)', color: '#c98500', a: 'firms', b: 'bank', flows: ['loans', 'loan_interest'] },
+  { id: 'houses', label: 'Houses (#)', color: '#a8660c', a: 'constructors', b: 'investors', flows: ['houses'], k: 0, n: 2 },
+  { id: 'construction', label: 'Construction payments (€)', color: '#7a5a3a', a: 'constructors', b: 'investors', flows: ['construction_cost'], k: 1, n: 2 },
+  { id: 'services', label: 'Housing services (m²)', color: '#d55e00', a: 'investors', b: 'households', flows: ['rental_services', 'owner_services'], k: 0, n: 2 },
+  { id: 'rent', label: 'Rent (€)', color: '#9b4f96', a: 'investors', b: 'households', flows: ['rent', 'imputed_rent'], k: 1, n: 2 },
+  { id: 'goods', label: 'Goods (#)', color: '#6b7f1a', a: 'firms', b: 'households', flows: ['goods'], k: 0, n: 2 },
+  { id: 'income', label: 'Consumption and income (€)', color: '#3a8fc4', a: 'firms', b: 'households', flows: ['consumption', 'income'], k: 1, n: 2 },
+  { id: 'mortgage', label: 'Mortgages (€)', color: '#0072b2', a: 'investors', b: 'bank', flows: ['mortgages', 'mortgage_interest'] },
+  { id: 'deposit', label: 'Deposits (€)', color: '#009e73', a: 'households', b: 'bank', flows: ['savings', 'savings_interest'] },
+  { id: 'firm', label: 'Firm credit (€)', color: '#c98500', a: 'firms', b: 'bank', flows: ['loans', 'loan_interest'] },
 ];
+// the competitor's ALM Desk breadboard (BankBoards.CompDeskBoard): viewBox, width when open, terminals e in, u1, u2 out
+const CDESK_VB: P = [1300, 1240], CDESK_W = 900, CDESK_T = { e: [20, 330] as P, u1: [1280, 330] as P, u2: [1280, 650] as P, u3: [1280, 880] as P };
 const STRAIGHT = { on: false };  // set per render: Ports view (terminal() aligns the closed bank's left ports)
 const CPB4 = ['constructors', 'investors', 'households', 'firms'];
 const HM_PORTS: Record<'R' | 'B', string[]> = { R: ['mortgages', 'mortgage_interest', 'savings', 'savings_interest'], B: ['loans', 'loan_interest'] };
 // the ALM Desk breadboard (BankBoards.DeskBoard): its viewBox and terminals, so e₁, e₂ end on the PI inputs and u₁, u₂
 // leave from the rate outputs when the desk is open
-const DESK_VB: P = [1300, 990], DESK_W = 1000, DESK_T = { e2: [20, 260] as P, e1: [20, 680] as P, u1: [1280, 470] as P, u2: [1280, 600] as P, u3: [1280, 730] as P };
-type Pick = { kind: 'flow' | 'ret' | 'bus' | 'd' | 'comp' | 'shock' | 'ibf' | 'ibe'; id: string; at: P };
+const DESK_VB: P = [1700, 1130], DESK_W = 1150, DESK_T = { e2: [20, 260] as P, e1: [20, 680] as P, u1: [1680, 470] as P, u2: [1680, 600] as P, u3: [1680, 730] as P };
+type Pick = { kind: 'flow' | 'ret' | 'bus' | 'd' | 'comp' | 'shock' | 'ibf' | 'ibe' | 'bflow' | 'cflow' | 'ce'; id: string; at: P };
+// The banks' own side of a money flow (27 Nov 2026, Jesse: 'competitor raises the rate, people move their money there'):
+// on the bank's branch of a line the bank's own flow from its statements (sign: + in the flow's direction), so money that
+// leaves My Bank's savings and arrives at the competitor shows. The households' side keeps the netlist's flow.
+const LED: Record<string, [string, number, string]> = { mortgages: ['cf_mortgages', -1, 'net new mortgage lending'], mortgage_interest: ['ii_mortgages', 1, 'mortgage interest received'],
+  savings: ['cf_savings', 1, 'net savings inflow'], savings_interest: ['ie_savings', 1, 'savings interest paid'], loans: ['cf_firm_loans', -1, 'net new firm lending'], loan_interest: ['ii_firms', 1, 'firm-loan interest received'] };
+// The CEO's choices (Jesse, 30 Nov 2026): Bank.tsx's scenario values and setters, so a CEO panel on the canvas changes them
+export type Ctl = { p: Record<string, number>; set: (k: string, v: number) => void; alm: boolean; setAlm: (v: boolean) => void; def: Record<string, number> };
+// the historical shocks (Jesse, 30 Nov 2026: a switch in the CEO box, the shocks add noise to the signals)
+const HIST = ['covid_scale', 'funding_cut', 'premium_pp', 'income_hist', 'hist_subsidy'];  // + the historical subsidy (Jesse, 30 Nov 2026)
+export type CompInfo = { desk: boolean; target: number; Kp: number; Ki: number; gap: number; rmStep: number; rsStep: number; stepYear: number };
 
 type Geo = ReturnType<typeof geometry>;
-type Inner = { bs: R; ops: R; tre: R; opsOpen: boolean; treOpen: boolean; circ: R | null;
+type Inner = { bs: R; ops: R; tre: R; opsOpen: boolean; treOpen: boolean; circ: R | null; ceo: R; curve: R | null;
   t: null | { acc: R; sub: Record<string, R> | null; alco: R; sum: P; desk: R; accF: R; almF: R } };
+// Treasury level 2 (Accounting with its statements, ALCO, Σ, ALM Desk), for My Bank (pre '') and the competitor (pre 'c:')
+function treasuryLayout(tx: number, top: number, o: Open, sizes: Record<string, P>, pre: string, vb: P, dw: number) {
+  // Accounting holds one box per statement, each closed until its + is clicked
+  let acc: R = { x: tx + 44, y: top, w: 230, h: 110 }, sub: Record<string, R> | null = null;
+  if (o[pre + 'acc']) {
+    // sizes: dragged by the corner grip (Jesse); fit: measured content height (grows with an opened line)
+    const sz = (k0: string): P => { const k = pre + k0; if (!o[k]) return [210, 72]; const base = sizes[k] ?? STMT_OPEN[k0], fit = sizes['fit:' + k]?.[1];
+      return [base[0], fit ? Math.max(sizes[k] ? base[1] : 0, fit + HEAD + 16) : base[1]]; }, x0 = acc.x + 44, y0 = acc.y + HEAD + 70;  // left margin: the net-profit line into the cash flow statement runs there
+    const inc: R = { x: x0, y: y0, w: sz('inc')[0], h: sz('inc')[1] };
+    const bal: R = { x: x0 + Math.max(inc.w, sz('cf')[0]) + 120, y: y0, w: sz('bal')[0], h: sz('bal')[1] };  // clear of the widest box in the left column
+    const key: R = { x: bal.x + bal.w + 170, y: y0, w: sz('key')[0], h: sz('key')[1] };
+    const cf: R = { x: x0, y: inc.y + inc.h + 70, w: sz('cf')[0], h: sz('cf')[1] };  // cash flow statement under the income statement
+    sub = { inc, cf, bal, key };
+    acc = { ...acc, w: key.x + key.w + 30 - acc.x, h: Math.max(cf.y + cf.h, bal.y + bal.h, key.y + key.h) + 30 - acc.y };
+  }
+  const c = acc.x + acc.w + 200, alco: R = { x: c, y: top + 40, w: 230, h: 90 }, sum: P = [c + 115, alco.y + alco.h + 90];
+  const desk: R = o[pre + 'desk'] ? { x: c, y: sum[1] + 80, w: dw, h: HEAD + 14 + (dw - 16) * vb[1] / vb[0] } : { x: c, y: sum[1] + 80, w: 230, h: 110 };
+  const accF: R = { x: acc.x - 20, y: acc.y - 36, w: acc.w + 40, h: acc.h + 56 };
+  const dr = Math.max(alco.x + alco.w, desk.x + desk.w), almF: R = { x: alco.x - 34, y: alco.y - HEAD - 24, w: dr + 34 - (alco.x - 34), h: desk.y + desk.h + 24 - (alco.y - HEAD - 24) };
+  return { t: { acc, sub, alco, sum, desk, accF, almF }, right: almF.x + almF.w + 24, bottom: Math.max(accF.y + accF.h, almF.y + almF.h) + 30 };
+}
 function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}) {
   const size = (id: string) => map.layouts[id].size as P;
   const box = (id: string): P => o[id] ? [size(id)[0] * S, size(id)[1] * S + HEAD] : TILE;
@@ -88,38 +123,38 @@ function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}) {
     const tx = ops.x + ops.w + 160;
     let tre: R, t: Inner['t'] = null;
     if (treOpen) {
-      // Accounting holds one box per statement, each closed until its + is clicked
-      let acc: R = { x: tx + 44, y: by + IN, w: 230, h: 110 }, sub: Record<string, R> | null = null;
-      if (o.acc) {
-        // sizes: dragged by the corner grip (Jesse)
-        const sz = (k: string): P => { if (!o[k]) return [210, 72]; const base = sizes[k] ?? STMT_OPEN[k], fit = sizes['fit:' + k]?.[1];  // fit: measured content height (grows with an opened line)
-          return [base[0], fit ? Math.max(sizes[k] ? base[1] : 0, fit + HEAD + 16) : base[1]]; }, x0 = acc.x + 44, y0 = acc.y + HEAD + 70;  // left margin: the net-profit line into the cash flow statement runs there
-        const inc: R = { x: x0, y: y0, w: sz('inc')[0], h: sz('inc')[1] };
-        const bal: R = { x: x0 + Math.max(inc.w, sz('cf')[0]) + 120,  /* clear of the widest box in the left column */ y: y0, w: sz('bal')[0], h: sz('bal')[1] };
-        const key: R = { x: bal.x + bal.w + 170, y: y0, w: sz('key')[0], h: sz('key')[1] };
-        const cf: R = { x: x0, y: inc.y + inc.h + 70, w: sz('cf')[0], h: sz('cf')[1] };  // cash flow statement under the income statement
-        sub = { inc, cf, bal, key };
-        acc = { ...acc, w: key.x + key.w + 30 - acc.x, h: Math.max(cf.y + cf.h, bal.y + bal.h, key.y + key.h) + 30 - acc.y };
-      }
-      const c = acc.x + acc.w + 200, alco: R = { x: c, y: by + IN + 40, w: 230, h: 90 }, sum: P = [c + 115, alco.y + alco.h + 90];
-      const desk: R = o.desk ? { x: c, y: sum[1] + 80, w: DESK_W, h: HEAD + 14 + (DESK_W - 16) * DESK_VB[1] / DESK_VB[0] } : { x: c, y: sum[1] + 80, w: 230, h: 110 };
-      const accF: R = { x: acc.x - 20, y: acc.y - 36, w: acc.w + 40, h: acc.h + 56 };
-      const dr = Math.max(alco.x + alco.w, desk.x + desk.w), almF: R = { x: alco.x - 34, y: alco.y - HEAD - 24, w: dr + 34 - (alco.x - 34), h: desk.y + desk.h + 24 - (alco.y - HEAD - 24) };
-      tre = { x: tx, y: L1, w: almF.x + almF.w + 24 - tx, h: Math.max(accF.y + accF.h, almF.y + almF.h) + 30 - L1 };
-      t = { acc, sub, alco, sum, desk, accF, almF };
+      const L = treasuryLayout(tx, by + IN, o, sizes, '', DESK_VB, DESK_W);
+      tre = { x: tx, y: L1, w: L.right - tx, h: L.bottom - L1 }; t = L.t;
     } else tre = { x: tx, y: L1, w: 260, h: 240 };
     // a closed Banking Operations reaches below Accounting, so Operations' lines into Treasury and the rates u back run straight
     if (!opsOpen && t) ops.h = Math.max(240, t.accF.y + t.accF.h + 100 - L1);
-    inner = { bs, ops, tre, opsOpen, treOpen, t, circ: opsOpen ? { x: bs.x + 10, y: bs.y + HEAD + 30, w: circ[0], h: circ[1] } : null };
-    R.bank = { x: bx, y: by, w: tre.x + tre.w + 40 - bx, h: Math.max(ops.y + ops.h, tre.y + tre.h) + (treOpen ? 110 : 40) - by };
-  } else R.bank = { x: bx, y: by, w: 240, h: o.hm ? Math.max(260, R.households.y + R.households.h + 30 - by) : R.hm.h };  // as tall as the closed Housing Market: straight lines
+    // the CEO (30 Nov 2026, Jesse: less empty space): its own column right of Treasury, closed a small box, open its choices
+    const ceo = ceoRect(tre.x + tre.w + 60, L1, !!o.ceo, 'me');
+    // My Bank's rates by maturity (Jesse, 30 Nov 2026: inside the My Bank box), in the CEO's column under the CEO
+    const curve: R | null = o.curve ? { x: ceo.x, y: ceo.y + ceo.h + 40, w: 320, h: 240 } : null;
+    inner = { bs, ops, tre, opsOpen, treOpen, t, ceo, curve, circ: opsOpen ? { x: bs.x + 10, y: bs.y + HEAD + 30, w: circ[0], h: circ[1] } : null };
+    const low = curve ?? ceo;
+    R.bank = { x: bx, y: by, w: Math.max(ceo.x + ceo.w, low.x + low.w) + 40 - bx, h: Math.max(ops.y + ops.h, tre.y + tre.h, low.y + low.h + 70) + (treOpen ? 110 : 40) - by };
+  } else R.bank = { x: bx, y: by, w: o.curve ? 340 : 240, h: Math.max(o.hm ? Math.max(260, R.households.y + R.households.h + 30 - by) : R.hm.h, o.curve ? HEAD + 300 : 0) };  // as tall as the closed Housing Market: straight lines
   // the competitor bank (Jesse, 26 Nov 2026): My Bank's twin, under it and above the firm-credit bus
   // (shifted right of My Bank's firm-credit ports, so those lines pass beside it)
   // open (Jesse: 'I still want the accounting in the competitor bank'): its income statement and metrics on the left,
   // its balance sheet on the right
-  R.comp = o.comp ? { x: R.bank.x + 150, y: R.bank.y + R.bank.h + 70, w: 1030, h: HEAD + 20 + HEAD + 330 + 20 + HEAD + 300 + 20 }
-    : { x: R.bank.x + 150, y: R.bank.y + R.bank.h + 70, w: 200, h: 260 };
-  return { R, inner, c2, w2, circ, cs };
+  // open (27 Nov 2026, Jesse: 'the same as My Bank'): Banking Operations and Treasury (Accounting, ALCO, Σ, ALM Desk),
+  // laid out by the same treasuryLayout, its keys prefixed 'c:'
+  const cx = R.bank.x + 150, cy = R.bank.y + R.bank.h + 70;
+  let cin: null | { ops: R; tre: R; t: Inner['t']; ceo: R; curve: R | null } = null;
+  if (o.comp) {
+    const L1 = cy + 90, ops: R = o['c:bops'] ? { x: cx + 20, y: L1, w: 1240, h: HEAD + 30 + 1220 * 860 / 2700 + 20 } : { x: cx + 20, y: L1, w: 260, h: 240 }, tx = ops.x + ops.w + 160;
+    let tre: R = { x: tx, y: L1, w: 260, h: 240 }, t: Inner['t'] = null;
+    if (o['c:tre']) { const L = treasuryLayout(tx, cy + IN, o, sizes, 'c:', CDESK_VB, CDESK_W); tre = { x: tx, y: L1, w: L.right - tx, h: L.bottom - L1 }; t = L.t; }
+    if (t) ops.h = Math.max(ops.h, t.accF.y + t.accF.h + 100 - L1);
+    const ceo = ceoRect(tre.x + tre.w + 60, L1, !!o['c:ceo'], 'comp');
+    const curve: R | null = o['c:curve'] ? { x: ceo.x, y: ceo.y + ceo.h + 40, w: 320, h: 240 } : null, low = curve ?? ceo;
+    cin = { ops, tre, t, ceo, curve };
+    R.comp = { x: cx, y: cy, w: Math.max(ceo.x + ceo.w, low.x + low.w) + 40 - cx, h: Math.max(ops.y + ops.h, tre.y + tre.h, low.y + low.h + 70) + (t ? 110 : 40) - cy };
+  } else R.comp = { x: cx, y: cy, w: o['c:curve'] ? 340 : 200, h: o['c:curve'] ? 300 : 260 };
+  return { R, inner, c2, w2, circ, cs, cin };
 }
 
 // The terminal (port p, return q) of a flow on an agent, in canvas units
@@ -161,9 +196,9 @@ function terminal(map: MapData, g: Geo, o: Open, agent: string, flow: string): {
 }
 
 // (info: a content line under the title; not drawn since 26 Nov 2026, Jesse: no text in the boxes)
-function Block({ r, label, tone, open, toggle, children, z, info }: { r: R; label: string; tone: string; open?: boolean; toggle?: () => void; children?: ReactNode; z?: number; info?: ReactNode }) {
+function Block({ r, label, tone, open, toggle, children, z, info, extra }: { r: R; label: string; tone: string; open?: boolean; toggle?: () => void; children?: ReactNode; z?: number; info?: ReactNode; extra?: ReactNode }) {
   return <div className={`map-node ${tone}${open ? ' open bus-open-block' : ''}`} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, zIndex: z ?? 2 }}>
-    <div className="block-head"><strong>{label}</strong>{toggle && <button className="toggle nodrag" aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`} onClick={e => { e.stopPropagation(); toggle(); }}>{open ? <Minus size={13}/> : <Plus size={13}/>}</button>}</div>
+    <div className="block-head"><strong>{label}</strong>{extra}{toggle && <button className="toggle nodrag" aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`} onClick={e => { e.stopPropagation(); toggle(); }}>{open ? <Minus size={13}/> : <Plus size={13}/>}</button>}</div>
     {children}
   </div>;
 }
@@ -304,38 +339,96 @@ function YieldCurve({ r, result, at, shock }: { r: R; result: Result; at: number
 // My Bank's own yield curve (Jesse, 26 Nov 2026): its three controlled rates by maturity, u2 savings (overnight), u3 firm
 // loans (10 years), u1 mortgages (30 years), against the market curve (faint) on the same fixed axis; after a rate shock
 // the bank's curve just before the shock is dashed.
-function BankCurve({ r, result, at, shockIdx }: { r: R; result: Result; at: number; shockIdx: number | null }) {
+// The CEO's panel (Jesse, 30 Nov 2026): risk appetite (targets the ALCO hands the desk), the desired client rates (steps on top of
+// what the desk sets) and the ALM desk itself (feedback, gains). Every choice acts from the decision year; the run follows.
+// the CEO block (Jesse, 30 Nov 2026: 'a plus opening the CEO box, as the other blocks'): closed a small box, open the choices;
+// the divisions below move down by its height
+const CEO_H = { me: 600, comp: 490 }, CEO_W = 380;
+const ceoRect = (x: number, y: number, open: boolean, who: 'me' | 'comp'): R => open ? { x, y, w: CEO_W, h: CEO_H[who] } : { x, y, w: 130, h: HEAD };
+const CEO_KEYS: Record<'me' | 'comp', string[]> = { me: ['ceo_t1_pp', 'ceo_nsfr_pp', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp'], comp: ['ceo_c_t1_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] };
+function CeoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: Result }) {
+  const { p, set } = ctl, me = who === 'me', yr = (result.year[0] + (p.step_year ?? 3)).toFixed(1);
+  const tr0 = (k: string) => readTrace(result, k)?.[0] ?? null, f2 = (x: number | null, d = 2) => x == null ? '–' : x.toFixed(d);
+  const sg = (x: number, d = 2) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}`;
+  const FOCUS = new Set(['comp_rm_pp']);  // the tour points at these rows (30 Nov 2026)
+  const num = (label: string, k: string, step: number, lo: number, hi: number, show: (v: number) => string, hint?: string) => <div className={'ceo-row' + (FOCUS.has(k) ? ' tour-focus' : '')} title={hint}>
+    <span>{label}</span><button className="ghost small" aria-label={`${label} lower`} onClick={() => set(k, Math.max(lo, +((p[k] ?? 0) - step).toFixed(4)))}><Minus size={12}/></button>
+    <output>{show(p[k] ?? 0)}</output><button className="ghost small" aria-label={`${label} higher`} onClick={() => set(k, Math.min(hi, +((p[k] ?? 0) + step).toFixed(4)))}><Plus size={12}/></button></div>;
+  const gain = (label: string, k: string) => <div className="ceo-row"><span>{label}</span>
+    <button className="ghost small" aria-label={`${label} weaker`} onClick={() => set(k, +((p[k] ?? 0) / 1.2).toPrecision(4))}><Minus size={12}/></button><output>{f2(p[k] ?? 0, 3)}</output>
+    <button className="ghost small" aria-label={`${label} stronger`} onClick={() => set(k, +((p[k] ?? 0) * 1.2 || 0.01).toPrecision(4))}><Plus size={12}/></button></div>;
+  const loop = me ? ctl.alm : (p.comp_desk ?? 1) > 0, setLoop = (v: boolean) => me ? ctl.setAlm(v) : set('comp_desk', v ? 1 : 0);
+  const t1_0 = tr0(me ? 'Bank_target_t1' : 'Comp_target_t1'), ns0 = tr0('Bank_target_nsfr');
+  return <div className="ceo-panel nodrag nowheel nopan" style={{ position: 'absolute', left: 12, right: 12, top: HEAD + 8, bottom: 10 }} onClick={e => e.stopPropagation()}>
+    <small>Choices take effect from the decision year; the whole run follows. Press Play to watch.</small>
+    <div className="ceo-row" title="Covid, the 2008 financial crisis (deposits withdrawn, interbank premium), the historical income path and the historical subsidy. Off: a calm economy, so only your choices move the system."><span>Historical shocks</span>
+      <span className="segmented small" role="group" aria-label="Historical shocks">{([['on', true], ['off', false]] as const).map(([t, v]) => { const isOn = HIST.some(k => (p[k] ?? 0) > 0);
+        return <button key={t} className={isOn === v ? 'active' : ''} aria-pressed={isOn === v} onClick={() => HIST.forEach(k => set(k, v ? ctl.def[k] : 0))}>{v ? 'On' : 'Off'}</button>; })}</span></div>
+    {num('Decision year', 'step_year', 0.5, 1, 25, v => (result.year[0] + v).toFixed(1))}
+    <h5>Risk appetite (targets for the ALM desk)</h5>
+    {num('Tier 1 target', me ? 'ceo_t1_pp' : 'ceo_c_t1_pp', 0.25, -4, 4, v => `${f2(t1_0 == null ? null : t1_0 + v, 2)}% (${sg(v)} pp)`, 'Higher = less risk appetite: the desk widens the spread to build capital')}
+    {me && num('NSFR target', 'ceo_nsfr_pp', 5, -30, 30, v => `${f2(ns0 == null ? null : ns0 + v, 0)}% (${sg(v, 0)} pp)`, 'Higher = more stable funding: the desk raises the FTP')}
+    <h5>Desired client rates (on top of the desk)</h5>
+    {num('Mortgage rate', me ? 'step_rm_pp' : 'comp_rm_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
+    {num('Savings rate', me ? 'step_rs_pp' : 'comp_rs_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
+    {num('Firm-loan rate', me ? 'step_rf_pp' : 'comp_rf_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
+    <h5>ALM desk</h5>
+    <div className={'ceo-row' + (me ? ' tour-focus' : '')}><span>Feedback</span><span className="segmented small" role="group" aria-label={`${me ? 'My Bank' : 'Competitor'} feedback`}>
+      <button className={loop ? 'active' : ''} aria-pressed={loop} onClick={() => setLoop(true)}>Closed loop</button><button className={!loop ? 'active' : ''} aria-pressed={!loop} onClick={() => setLoop(false)}>Open loop</button></span></div>
+    {me ? <>{gain('FTP · Kp', 'Kp_ftp')}{gain('FTP · Ki', 'Ki_ftp')}{gain('Spread · Kp', 'Kp_s')}{gain('Spread · Ki', 'Ki_s')}</> : <>{gain('Mortgage rate · Kp', 'Kp_c')}{gain('Mortgage rate · Ki', 'Ki_c')}</>}
+    <small className="muted">Closed loop: the desk steers back to the Tier 1 target, so a rate choice fades unless the target moves too. Open loop: the rate stays where the CEO puts it.</small>
+    <button className="ghost small" onClick={() => CEO_KEYS[who].forEach(k => set(k, 0))}>Undo the CEO's choices</button>
+    <small className="muted">Decision year {yr}. Gains: one click = 20% stronger or weaker.</small>
+  </div>;
+}
+
+// the rates chart is an option (Jesse, 30 Nov 2026): a chart button next to the bank's +, off by default
+const CurveBtn = ({ on, toggle, who }: { on: boolean; toggle: () => void; who: string }) => <button className={'toggle nodrag curve-btn' + (on ? ' on' : '')} aria-pressed={on}
+  aria-label={`${on ? 'Hide' : 'Show'} ${who}'s rates chart`} title={`${on ? 'Hide' : 'Show'} ${who}'s rates by maturity`} onClick={e => { e.stopPropagation(); toggle(); }}><ChartLine size={13}/></button>;
+// the competitor joins or leaves the circuit (30 Nov 2026, Jesse): switched on it joins at rest, with My Bank's rates and holding
+// its own start Tier 1, so what happens next comes from the choices made (the aggressive version is tour step 7)
+const CompSwitch = ({ on, toggle }: { on: boolean; toggle: () => void }) => <span className="segmented small comp-switch nodrag" role="group" aria-label="Competitor in the market" onClick={e => e.stopPropagation()}>
+  <button className={on ? 'active' : ''} aria-pressed={on} onClick={() => { if (!on) toggle(); }}>On</button><button className={!on ? 'active' : ''} aria-pressed={!on} onClick={() => { if (on) toggle(); }}>Off</button></span>;
+// compare (30 Nov 2026, Jesse): one switch in both banks' Accounting; a plotted statement line then shows both banks
+const CmpBtn = ({ on, toggle }: { on: boolean; toggle: () => void }) => <button className={'toggle nodrag cmp-btn' + (on ? ' on' : '')} aria-pressed={on}
+  aria-label={on ? 'Stop comparing the banks' : 'Compare the banks in the plots'} title={on ? 'Plots: this bank only' : 'Plots: My Bank (blue) and the competitor (amber) on the same plot'} onClick={e => { e.stopPropagation(); toggle(); }}>⇄ compare</button>;
+function BankCurve({ r, result, at, shockIdx, comp = false }: { r: R; result: Result; at: number; shockIdx: number | null; comp?: boolean }) {
   const v = (k: string, i = at) => readTrace(result, k)?.[i] ?? null;
-  const bank = (i: number) => [[0, v('I(Bk_rs)', i)], [10, v('I(Bk_rf)', i)], [30, v('I(Bk_rm)', i)]] as [number, number | null][];
+  // the competitor: savings and mortgages only (no firm loans)
+  const bank = (i: number) => (comp ? [[0, v('I(Bk_rsc)', i)], [10, v('I(Bk_rfc)', i)], [30, v('I(Bk_rmc)', i)]] : [[0, v('I(Bk_rs)', i)], [10, v('I(Bk_rf)', i)], [30, v('I(Bk_rm)', i)]]) as [number, number | null][];
   const mkt = [0, 2, 5, 10, 20, 30].map(T => [T, v('Yield:' + T)] as [number, number | null]);
-  const W = r.w - 16, H = r.h - 44, L = 34, lo = -2, hi = 6, sx = (T: number) => L + T / 30 * (W - L - 14), sy = (y: number) => 6 + (hi - y) / (hi - lo) * (H - 28);
+  const W = r.w - 16, H = r.h - 72, L = 34, lo = -2, hi = 6, sx = (T: number) => L + T / 30 * (W - L - 14), sy = (y: number) => 6 + (hi - y) / (hi - lo) * (H - 28);
   const pl = (p: [number, number | null][]) => p.filter(q => q[1] != null).map(q => `${sx(q[0])},${sy(q[1]!)}`).join(' ');
   const now = bank(at), before = shockIdx != null && at > shockIdx ? bank(shockIdx) : null, name = ['savings', 'firm loans', 'mortgages'];
   return <div className="bus-yield bank-curve" style={{ left: r.x, top: r.y, width: r.w, height: r.h }}>
-    <b>My Bank's rates</b> <small>at {result.year[at].toFixed(1)} · u₂ savings · u₃ firm loans · u₁ mortgages</small>
-    <svg width={W} height={H} role="img" aria-label="My Bank's rates by maturity">
+    <b>{comp ? "Competitor's rates" : "My Bank's rates"}</b> <small>at {result.year[at].toFixed(1)} · {comp ? 'u₂ᶜ savings · u₃ᶜ firm loans · u₁ᶜ mortgages' : 'u₂ savings · u₃ firm loans · u₁ mortgages'}</small>
+    <svg width={W} height={H} role="img" aria-label={`${comp ? "Competitor's" : "My Bank's"} rates by maturity`}>
       {[lo, 0, 2, 4, hi].map(y => <g key={y}><line x1={L} x2={W - 8} y1={sy(y)} y2={sy(y)} stroke="#e4e2ea"/><text x={L - 4} y={sy(y) + 3} textAnchor="end" className="mini-tick">{y}%</text></g>)}
       {[0, 10, 20, 30].map(T => <text key={T} x={sx(T)} y={H - 6} textAnchor="middle" className="mini-tick">{T === 0 ? 'overnight' : T + ' yr'}</text>)}
       <polyline points={pl(mkt)} fill="none" stroke="#b9b5c9" strokeWidth={1.5}/>
       {before && <polyline points={pl(before)} fill="none" stroke="#4f7cac" strokeWidth={1.5} strokeDasharray="5 3"/>}
       <polyline points={pl(now)} fill="none" stroke="#2e5d8f" strokeWidth={2.2}/>
       {now.map(([T, y], i) => y != null && <g key={T}><circle cx={sx(T)} cy={sy(y)} r={4} fill="#2e5d8f"/>
-        <text x={sx(T) + (i === 2 ? -6 : 6)} y={sy(y) - 7} textAnchor={i === 2 ? 'end' : 'start'} className="mini-tick" fill="#2e4a6b">{name[i]} {y.toFixed(2)}%</text></g>)}
+        <text x={sx(T) + (T === 30 ? -6 : 6)} y={sy(y) - 7} textAnchor={T === 30 ? 'end' : 'start'} className="mini-tick" fill="#2e4a6b">{name[i]} {y.toFixed(2)}%</text></g>)}
     </svg>
-    <small>Blue: My Bank (dashed: just before the rate shock). Grey: the market curve.</small>
+    <small>Blue: {comp ? 'competitor' : 'My Bank'} (dashed: before the shock) · grey: market</small>
   </div>;
 }
 
-type DiagramData = { result: Result; o: Open; set: (k: string) => void; map: MapData; scenario: Scenario; desk: ReactNode; buses: boolean; sizes: Record<string, P>; resize: (k: string, s: P | null) => void; crisisOn: boolean; sot: string; sotRep: SotReport | null; setSot: (s: string) => void };
+type DiagramData = { result: Result; o: Open; set: (k: string) => void; map: MapData; scenario: Scenario; desk: ReactNode; buses: boolean; sizes: Record<string, P>; resize: (k: string, s: P | null) => void; crisisOn: boolean; sot: string; sotRep: SotReport | null; setSot: (s: string) => void; cinfo?: CompInfo; ctl?: Ctl; autoPlots?: Record<string, string[]>; tourKey?: number };
 function Diagram({ data }: NodeProps<Node<DiagramData>>) {
-  const { result, o, set, map, scenario, desk, buses, sizes, resize, crisisOn, sot, sotRep, setSot } = data;
+  const { result, o, set, map, scenario, desk, buses, sizes, resize, crisisOn, sot, sotRep, setSot, cinfo, ctl, autoPlots, tourKey } = data;
   const { at, playing } = useContext(Tick);
   const rf = useReactFlow();
   const fitH = useCallback((k: string, h: number) => { if (Math.abs((sizes['fit:' + k]?.[1] ?? 0) - h) > 2) resize('fit:' + k, [0, h]); }, [sizes, resize]);
   STRAIGHT.on = !buses;
   const g = geometry(o, map, sizes), { R } = g, B = R.bank;
   // click a flow, a bus or a shock: a card with its plot over the run (as the plot cards in the control-loop view)
-  const [pick, setPick] = useState<Pick | null>(null);
+  // plot cards (30 Nov 2026, Jesse): several at once, each stays until its × (a click on the canvas no longer closes them)
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const setPick = (p: Pick) => setPicks(ps => ps.some(x => x.kind === p.kind && x.id === p.id) ? ps : [...ps, p]);
+  const closePick = (p: Pick) => setPicks(ps => ps.filter(x => !(x.kind === p.kind && x.id === p.id)));
+  useEffect(() => { setPicks([]); }, [tourKey]);  // a new tour step closes the open plot cards (30 Nov 2026)
   const hit = (pts: number[][], key: string, p: Pick, tip: string) => <polyline key={key + 'h'} points={pts.map(q => q.join(',')).join(' ')} fill="none" stroke="transparent" strokeWidth={14}
     style={{ pointerEvents: 'stroke', cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setPick(p); }}><title>{tip}</title></polyline>;
   const flowOf = (id: string) => map.flows.find(f => f.id === id);
@@ -355,6 +448,23 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
   // a flow's dots on a wire drawn from the agent `from`: positive flow runs from its source to its target
   const flowDots = (pts: number[][], flow: string, from: string, color: string, key: string, ret = false) => {
     const f = flowOf(flow); if (!f) return; const sgn = (f.source === from ? 1 : -1) * (ret ? -1 : 1); dots.push({ key, pts, v: sgn * norm(f.signal), color }); };
+  // a bank's own side of a flow (LED): signal, value at the cursor (+ in the flow's direction), dots (shared scale for
+  // My Bank and the competitor, so equal money moves at equal speed); out = the points run away from the bank
+  const ledSig = (flow: string, c = false) => LED[flow] ? (c ? 'LedgerC:' : 'Ledger:') + LED[flow][0] : '';
+  const ledVal = (flow: string, c = false) => { const x = raw(ledSig(flow, c)); return x == null || !LED[flow] ? null : x * LED[flow][1]; };
+  const ledDots = (pts: number[][], flow: string, c: boolean, color: string, key: string, out: boolean, ret = false) => {
+    const f = flowOf(flow), s = readTrace(result, ledSig(flow, c)); if (!f || !s || !LED[flow]) return;
+    const both = [...s, ...(readTrace(result, ledSig(flow, !c)) ?? [])], m = Math.max(1e-9, ...both.map(x => Math.abs(x ?? 0)));
+    const sgn = ((f.source === 'bank') === out ? 1 : -1) * (ret ? -1 : 1);
+    dots.push({ key, pts, v: sgn * LED[flow][1] * (s[at] ?? 0) / m, color }); };
+  // the feedback switch on the e line (30 Nov 2026, Jesse): closed = closed loop; click to open or close the loop
+  const fbSwitch = (x: number, y: number, closed: boolean, toggle: (() => void) | undefined, key: string) => { const c = closed ? SIG : FB_OFF;
+    return <g key={key} className="fb-switch" style={{ cursor: toggle ? 'pointer' : undefined, pointerEvents: 'all' }} onClick={toggle ? e => { e.stopPropagation(); toggle(); } : undefined}>
+      <title>{closed ? 'Feedback switch: closed loop. Click to open the loop (the desk then sets its rates without feedback).' : 'Feedback switch: open loop. Click to close the loop.'}</title>
+      <rect x={x - 15} y={y - 15} width={30} height={30} rx={6} fill="#fff" stroke={c} strokeWidth={1.4}/>
+      <circle cx={x} cy={y - 9} r={2.8} fill={c}/><circle cx={x} cy={y + 9} r={2.8} fill={c}/>
+      <line x1={x} y1={y + 9} x2={closed ? x : x + 10} y2={closed ? y - 9 : y - 6} stroke={c} strokeWidth={2.2} strokeLinecap="round"/>
+      <text x={x + 22} y={y + 4} className="bus-label" fill={c}>{closed ? 'closed loop' : 'open loop'}</text></g>; };
   // an e or f meter with its live value beside it (A3)
   // pos: where the value sits (right of the circle, or above / below it on a horizontal pair, clear of its partner)
   const meterAt = (c: P, q: string, value: number | null, color: string, key: string, onPick?: () => void, pos: 'r' | 'a' | 'b' = 'r') => <g key={key} style={{ cursor: onPick ? 'pointer' : undefined, pointerEvents: onPick ? 'all' : 'none' }} onClick={onPick ? ev => { ev.stopPropagation(); onPick(); } : undefined}>
@@ -384,8 +494,9 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
     </g>;
   };
   // a closed statement box shows its headline line at the cursor (A7)
-  const HEADLINE: Record<string, [string, string]> = { inc: ['net_profit', 'net profit'], bal: ['assets', 'total assets'], cf: ['cf_net', 'net change in cash'], key: ['tier1', 'Tier 1'] };
-  const tileValue = (k: string) => { const [id, name] = HEADLINE[k], x = readTrace(result, 'Ledger:' + id)?.[at], u = result.ledger?.accounts[id]?.unit ?? '';
+  // sign: new mortgages are a cash outflow (negative in the statement); the headline shows them as a positive amount lent
+  const HEADLINE: Record<string, [string, string, number]> = { inc: ['net_profit', 'net profit', 1], bal: ['assets', 'total assets', 1], cf: ['cf_mortgages', 'mortgage book growth a year', -1], key: ['tier1', 'Tier 1', 1] };
+  const tileValue = (k: string, c = false) => { const [id, name, sgn] = HEADLINE[k], x0 = readTrace(result, (c ? 'LedgerC:' : 'Ledger:') + id)?.[at], x = x0 == null ? x0 : sgn * x0, u = (c ? result.ledger_comp : result.ledger)?.accounts[id]?.unit ?? '';
     return <>{name} <b>{x == null ? '–' : u.startsWith('%') ? x.toFixed(1) + '%' : x.toFixed(1)}</b></>; };
   const wires: ReactNode[] = [], over: ReactNode[] = [], rails: Record<string, { c: number; vertical: boolean; hi: number }> = {};  // over: drawn above the blocks (wires into an opened breadboard)
   const line = (pts: number[][], color: string, key: string, dash?: string, w = 2) =>
@@ -440,14 +551,23 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       wires.push(hit([pt, end], key, { kind: ret ? 'ret' : 'flow', id: flow, at: end }, `${f?.label ?? flow}${ret ? ' · incentive (return)' : ''}: click to plot`));
     };
     // the competitor on the same bus as My Bank (dotted while it is switched off)
+    // its flows and rates from its own statements (firm credit too since 30 Nov 2026)
     if (bus.b === 'bank') bus.flows.forEach((f, j) => { const t = compTerm(f); ([[t.p, 0, 'p'], [t.q, LANE, 'q']] as const).forEach(([pt, k, s2]) => {
-      const end: P = vertical ? [c + k, pt[1]] : [pt[0], c + k]; taps.push(end); wires.push(line([pt, end], bus.color, `${bus.id}c${j}${s2}`, compOn ? undefined : '2 4')); wires.push(dot(end, bus.color, `${bus.id}c${j}${s2}d`)); }); });
+      const end: P = vertical ? [c + k, pt[1]] : [pt[0], c + k]; taps.push(end); wires.push(line([pt, end], bus.color, `${bus.id}c${j}${s2}`, compOn ? undefined : '2 4')); wires.push(dot(end, bus.color, `${bus.id}c${j}${s2}d`));
+      if (compOn) { ledDots([pt, end], f, true, bus.color, `${bus.id}c${j}${s2}`, true, s2 === 'q');
+        // its flow line opens its flow; its return line its rate on this line (the effort), as the e circle (30 Nov 2026)
+        wires.push(hit([pt, end], `${bus.id}c${j}${s2}`, s2 === 'q' ? { kind: 'ce', id: bus.id, at: end } : { kind: 'cflow', id: f, at: end }, s2 === 'q' ? 'Competitor: its rate on this line (effort): click to plot' : `Competitor: ${LED[f]?.[2] ?? f}: click to plot`)); } });
+      if (compOn) { const fm: P = vertical ? [t.p[0] - 30, t.p[1]] : [t.p[0], t.p[1] + 30], em: P = vertical ? [t.p[0] - 52, t.p[1] + LANE / 2] : [t.p[0] + LANE / 2, t.p[1] + 52];
+        over.push(meterAt(fm, 'f', ledVal(f, true), bus.color, `${bus.id}c${j}mf`, () => setPick({ kind: 'cflow', id: f, at: fm })));
+        if (j === 0) over.push(meterAt(em, 'e', raw(bus.id === 'deposit' ? 'LedgerC:srate' : bus.id === 'firm' ? 'LedgerC:frate' : 'LedgerC:rate'), bus.color, `${bus.id}c${j}me`, () => setPick({ kind: 'ce', id: bus.id, at: em }))); } });
     ends.forEach((e, i) => { const f = bus.flows[Math.floor(i / 2)], who = i % 2 ? bus.b : bus.a; branch(e.p, 0, `${bus.id}${i}p`, f); branch(e.q, LANE, `${bus.id}${i}q`, f, true);
-      flowDots([e.p, taps[taps.length - 2]], f, who, bus.color, `${bus.id}${i}p`); flowDots([e.q, taps[taps.length - 1]], f, who, bus.color, `${bus.id}${i}q`, true);
+      if (who === 'bank' && LED[f]) { ledDots([e.p, taps[taps.length - 2]], f, false, bus.color, `${bus.id}${i}p`, true); ledDots([e.q, taps[taps.length - 1]], f, false, bus.color, `${bus.id}${i}q`, true, true); }
+      else { flowDots([e.p, taps[taps.length - 2]], f, who, bus.color, `${bus.id}${i}p`); flowDots([e.q, taps[taps.length - 1]], f, who, bus.color, `${bus.id}${i}q`, true); }
       // A3: e and f meters at the boundary port, on the branch just outside the block
       const t = taps[taps.length - 2], dl = Math.hypot(t[0] - e.p[0], t[1] - e.p[1]) || 1, u: P = [(t[0] - e.p[0]) / dl, (t[1] - e.p[1]) / dl], dd = Math.min(30, dl / 2.5);
       const fm: P = [e.p[0] + u[0] * dd, e.p[1] + u[1] * dd], em: P = [(e.p[0] + e.q[0]) / 2 + u[0] * (dd + 18), (e.p[1] + e.q[1]) / 2 + u[1] * (dd + 18)];
-      over.push(meterAt(fm, 'f', raw(flowSig(f)), bus.color, `${bus.id}${i}mf`, () => setPick({ kind: 'flow', id: f, at: fm }), vertical ? 'a' : 'r'));
+      const mine = who === 'bank' && !!LED[f];
+      over.push(meterAt(fm, 'f', mine ? ledVal(f) : raw(flowSig(f)), bus.color, `${bus.id}${i}mf`, () => setPick({ kind: mine ? 'bflow' : 'flow', id: f, at: fm }), vertical ? 'a' : 'r'));
       over.push(meterAt(em, 'e', raw(effSig(f)), bus.color, `${bus.id}${i}me`, () => setPick({ kind: 'ret', id: f, at: em }), vertical ? 'b' : 'r')); });
     const along = taps.map(t => vertical ? t[1] : t[0]), lo = Math.min(...along) - 24, hi = Math.max(...along) + 24; rails[bus.id] = { c, vertical, hi };
     wires.unshift(<g key={bus.id + 'rails'}>
@@ -476,6 +596,12 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
     pair(B.x + B.w, ibY, 'ibl', undefined, ibY); pair(B.x + B.w, ibY2, 'ibi', undefined, ibY2, IBP);
     // the competitor's port pairs on the same bus (dotted while it is switched off)
     pair(comp.x + comp.w, cY, 'ibcl', compOn ? undefined : '2 4', ibY); pair(comp.x + comp.w, cY + IBP, 'ibci', compOn ? undefined : '2 4', ibY2, IBP);
+    if (compOn) ([['cloans', cY, 'cf_ib_loans', 'ib_loan_rate'], ['cinterest', cY + IBP, 'ib_interest', 'rfr_short']] as const).forEach(([id, y, fk, ek]) => {
+      const v = -norm('LedgerC:' + fk), x0 = comp.x + comp.w;
+      dots.push({ key: 'ibc' + id, pts: [[x0, y], [rx, y]], v, color: IB }, { key: 'ibcq' + id, pts: [[x0, y + LANE], [rx + LANE, y + LANE]], v: -v, color: IB });
+      const fm: P = [x0 + 30, y], em: P = [x0 + 52, y + LANE / 2];
+      over.push(meterAt(fm, 'f', raw('LedgerC:' + fk), IB, 'ibcmf' + id, () => setPick({ kind: 'ibf', id, at: fm }), 'a'));
+      over.push(meterAt(em, 'e', raw('LedgerC:' + ek), IB, 'ibcme' + id, () => setPick({ kind: 'ibe', id, at: em }), 'b')); });
     ends.forEach(([ex, ey, nm], k) => {
       [0, 1].forEach(j => { const y = ey + j * IBP, x1 = rx + j * IBP;
         if (buses) { g2.push(line([[rx, y], [ex, y]], IB, `ib3${k}${j}`)); g2.push(line([[rx + LANE, y + LANE], [ex, y + LANE]], IB, `ib4${k}${j}`)); }
@@ -483,7 +609,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       if (nm) g2.push(<text key={'ibn' + k} x={(rx + IBP + LANE + ex) / 2} y={ey - 8} textAnchor="middle" className="bus-label" fill={IB}>{nm}</text>);
     });
     if (buses) { g2.unshift(...[0, LANE].map(k => <line key={'ibr' + k} x1={rx + k} x2={rx + k} y1={lo} y2={hi} stroke={IB} strokeWidth={6} strokeLinecap="round"/>));
-      g2.push(<text key="ibname" x={rx + LANE / 2} y={lo - 12} textAnchor="middle" className="bus-name" fill={IB}>Interbank bus (€)</text>); }
+      g2.push(<text key="ibname" x={rx + LANE / 2} y={lo - 12} textAnchor="middle" className="bus-name" fill={IB}>Interbank (€)</text>); }
     // flow names on My Bank's two pairs
     g2.push(<text key="ibln" x={B.x + B.w + 95} y={ibY - 4} textAnchor="middle" className="bus-branch-name" fill={IB}>interbank loans</text>,
       <text key="ibin" x={B.x + B.w + 95} y={ibY2 - 4} textAnchor="middle" className="bus-branch-name" fill={IB}>interbank interest</text>);
@@ -547,7 +673,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       const t = terminal(map, g, o, 'bank', f), col = BUSES.find(b => (b.flows as readonly string[]).includes(f))!.color;
       const into = (p: P): P => t.side === 'L' ? [circ ? circ.x : bs.x, p[1]] : [p[0], circ ? circ.y + circ.h : bs.y + bs.h];
       const W2 = circ ? over : wires; W2.push(line([t.p, into(t.p)], col, 'in' + f)); W2.push(line([t.q, into(t.q)], col, 'iq' + f));
-      const fl = flowOf(f), cp = fl ? (fl.source === 'bank' ? fl.target : fl.source) : ''; flowDots([t.p, into(t.p)], f, cp, col, 'in' + f); flowDots([t.q, into(t.q)], f, cp, col, 'iq' + f, true);
+      ledDots([t.p, into(t.p)], f, false, col, 'in' + f, false); ledDots([t.q, into(t.q)], f, false, col, 'iq' + f, false, true);
     }
     // the interbank bus enters on the bank's right edge and runs underneath the other blocks into Operations
     { const t = terminal(map, g, o, 'bank', 'loan_interest'), x = t.p[0] + 120, bot = circ ? circ.y + circ.h : bs.y + bs.h;
@@ -566,20 +692,21 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         <circle cx={xs} cy={sy} r={9} fill="#fff" stroke={IB} strokeWidth={1.4}/><text x={xs} y={sy + 4} textAnchor="middle" className="bus-meter" fill={IB}>V</text></g>);
       if (T2) over.push(arrow([[xs, sy - 9], [xs, T2.desk.y + T2.desk.h]], SIG, 'sig-rfr', 'risk-free curve → FTP per maturity', 0.5));
       else over.push(arrow([[xs, sy - 9], [xs, tre.y + tre.h]], SIG, 'sig-rfr', 'risk-free curve', 0.5)); }
-    const ceo: P = [B.x + B.w / 2, B.y + HEAD + 18], tv = (k: string) => readTrace(result, k)?.[at];
+    const tv = (k: string) => readTrace(result, k)?.[at];
     const appetite = `risk appetite: Tier 1 ${tv('Bank_target_t1')?.toFixed(1) ?? '–'}% · NSFR ${tv('Bank_target_nsfr')?.toFixed(0) ?? '–'}%`;
     // CEO -> Banking Operations: a lending-volume target, not in the model yet, so 0 (named, to be connected later)
-    { const ox = bs.x + bs.w - 70, yS = ceo[1] + 26;
-      over.push(arrow([[ceo[0] - 40, ceo[1]], [ceo[0] - 60, ceo[1]], [ceo[0] - 60, yS], [ox, yS], [ox, bs.y]], SIG, 'sig-ceo-ops', 'lending volume target · 0 (not modelled)', 0.5)); }
+    const cb = g.inner.ceo, yL = B.y + HEAD + 24, yA = B.y + HEAD + 46;  // the CEO's two lines run above the divisions
+    { const ox = bs.x + bs.w - 70;
+      over.push(arrow([[cb.x + 30, cb.y], [cb.x + 30, yL], [ox, yL], [ox, bs.y]], SIG, 'sig-ceo-ops', 'lending volume target · 0 (not modelled)', 0.5)); }
     let parts: ReactNode = null;
     if (!T) {
       // Treasury closed: its signals at the division's edge (CEO in, Operations' stocks and flows in, the rates u out)
-      over.push(arrow([[ceo[0] + 40, ceo[1]], [tre.x + tre.w / 2, ceo[1]], [tre.x + tre.w / 2, tre.y]], SIG, 'sig-ceo-alco', appetite, 0.5));
+      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [tre.x + tre.w / 2, yA], [tre.x + tre.w / 2, tre.y]], SIG, 'sig-ceo-alco', appetite, 0.5));
       const yx = tre.y + 60; wires.push(arrow([[bs.x + bs.w, yx], [tre.x, yx]], G, 'x', 'stocks · flows', 0.5));
       ['u₁ mortgage rate', 'u₂ savings rate', 'u₃ firm-loan rate'].forEach((name, i) => { const y = tre.y + 120 + 40 * i; over.push(arrow([[tre.x, y], [circ ? circ.x + circ.w : bs.x + bs.w, y]], PU, 'u' + i, name, 0.5)); });
     } else {
       const { acc, alco, sum, desk: dk, sub, accF, almF } = T;
-      over.push(arrow([[ceo[0] + 40, ceo[1]], [alco.x + alco.w / 2, ceo[1]], [alco.x + alco.w / 2, alco.y]], SIG, 'sig-ceo-alco', appetite, 0.5));
+      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [alco.x + alco.w / 2, yA], [alco.x + alco.w / 2, alco.y]], SIG, 'sig-ceo-alco', appetite, 0.5));
       // the breadboard's stocks and flows are read by Accounting; Accounting reports y to Σ
       { const ya = sub ? acc.y + HEAD + 30 : acc.y + 55;
         if (sub) {
@@ -608,11 +735,13 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       }
       wires.push(arrow([[sum[0], alco.y + alco.h], [sum[0], sum[1] - 17]], SIG, 'r', 'r₁, r₂'));
       const dt = (q: P): P => { const k = (dk.w - 16) / DESK_VB[0]; return [dk.x + 8 + q[0] * k, dk.y + HEAD + 6 + q[1] * k]; };
+      const fbMe = ctl?.alm ?? true, ec = fbMe ? SIG : FB_OFF;
       if (o.desk) {
         const [e2, e1] = [dt(DESK_T.e2), dt(DESK_T.e1)], ly = dk.y - 28;
-        over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e2[1]], e2], SIG, 'e2', 'e₂ NSFR', 0.6));
-        over.push(arrow([[dk.x - 30, e2[1]], [dk.x - 30, e1[1]], e1], SIG, 'e1', 'e₁ Tier 1', 0.5));
-      } else wires.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], SIG, 'e', 'e₁, e₂'));
+        over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e2[1]], e2], ec, 'e2', 'e₂ NSFR', 0.6));
+        over.push(arrow([[dk.x - 30, e2[1]], [dk.x - 30, e1[1]], e1], ec, 'e1', 'e₁ Tier 1', 0.5));
+      } else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'e', 'e₁, e₂', 0.85));
+      over.push(fbSwitch(sum[0], sum[1] + 35, fbMe, ctl ? () => ctl.setAlm(!ctl.alm) : undefined, 'fb-me'));
       // u: the desk's rates into the bank's rate sources (B§Mortgage_rate_ALM and B2 on the breadboard)
       const el = (name: string): P | null => { const e = map.elements.find(x => x.agent === 'bank' && x.name === name); if (!circ || !e?.pins) return null;
         const cx = e.pins.reduce((s, p) => s + p[0], 0) / e.pins.length, cy = e.pins.reduce((s, p) => s + p[1], 0) / e.pins.length; return [circ.x + cx * g.cs, circ.y + cy * g.cs]; };
@@ -629,15 +758,16 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         const out = o.desk ? [head[0], head[1], [head[1][0], yb]] : [[dk.x, uy], [dk.x - 30 - 22 * i, uy], [dk.x - 30 - 22 * i, yb]];
         const yc2 = circ ? circ.y - 4 - 12 * i : 0;  // just above the circuit, inside Operations
         const both = circ ? [...out, [colX, yb], [colX, yc2], [tgt[0], yc2], [tgt[0], tgt[1] - 22]] : [...out, [colX, yb], [colX, tgt[1]], tgt];
-        const pts = !opsOpen ? (o.desk ? [head[0], head[1], [head[1][0], yt], [ops.x + ops.w, yt]] : [[dk.x, uy], [mx2, uy], [mx2, yt], [ops.x + ops.w, yt]]) : both;
+        // Operations closed (30 Nov 2026): the same way under the desk, then up into Operations' right edge (as the competitor's)
+        const pts = !opsOpen ? [...out, [colX, yb], [colX, ops.y + HEAD + 60 + 40 * i], [ops.x + ops.w, ops.y + HEAD + 60 + 40 * i]] : both;
         over.push(arrow(pts, PU, 'u' + i, name, 0.5));
       });
       parts = <>
         {/* no Accounting & Reporting frame; ALM is a box (Jesse, 27 Nov 2026) */}<Block r={almF} label="ALM" tone="bank-l2 bus-alm" z={0}/>
-        <Block r={acc} label="Accounting" tone="bank-l2" open={o.acc} toggle={() => set('acc')} z={1} info="3 statements · metrics"/>
+        <Block r={acc} label="Accounting" tone="bank-l2" open={o.acc} toggle={() => set('acc')} z={1} info="3 statements · metrics" extra={compOn ? <CmpBtn on={!!o.cmp} toggle={() => set('cmp')}/> : undefined}/>
         {sub && STMT.map(([k, label, gid]) => <Block key={k} r={sub[k]} label={label} tone="bank-l3 bus-stmt" open={o[k]} toggle={() => set(k)} z={o[k] ? 5 : 3} info={tileValue(k)}>  {/* open: above the wires, so a dragged plot card stays on top */}
           {o[k] && <FitBody k={k} onH={fitH} style={{ position: 'absolute', left: 6, right: 6, top: HEAD + 4, bottom: 6 }}>
-            <AtContext.Provider value={{ result, at }}><BankStatements only={gid}/></AtContext.Provider></FitBody>}
+            <AtContext.Provider value={{ result, at }}><BankStatements key={`${gid}-${tourKey ?? 0}`} only={gid} compare={!!o.cmp && compOn} autoPlots={autoPlots?.[k]}/></AtContext.Provider></FitBody>}
           {o[k] && <div className="bus-grip nodrag nopan" role="separator" aria-label={`Resize ${label}`} title="Drag to make the box bigger or smaller (double-click: original size)"
             onDoubleClick={e => { e.stopPropagation(); resize(k, null); }}
             onPointerDown={e => { e.stopPropagation(); e.preventDefault(); const el = e.currentTarget, z = rf.getZoom(), x0 = e.clientX, y0 = e.clientY, s0 = sub[k]; el.setPointerCapture(e.pointerId);
@@ -647,7 +777,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         </Block>)}
         <Block r={alco} label="ALCO" tone="bank-l2" info="targets: Tier 1 · NSFR"/>
         <div className="map-node summing" style={{ position: 'absolute', left: sum[0] - 17, top: sum[1] - 17, width: 34, height: 34, zIndex: 2 }}/>
-        <Block r={dk} label="ALM Desk" tone="bank-l2" open={o.desk} toggle={() => set('desk')} info="PI on FTP · PI on spread">
+        <Block r={dk} label={fbMe ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbMe ? '' : ' desk-open')} open={o.desk} toggle={() => set('desk')} info="PI on FTP · PI on spread">
           {o.desk && <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><AtContext.Provider value={{ result, at }}>{desk}</AtContext.Provider></div>}
         </Block>
       </>;
@@ -656,7 +786,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
     // Banking Operations' sub-units (classic back-office units; the full org chart is still to be decided with M. Mendel)
     if (opsOpen) over.push(<text key="tg" x={ops.x + 16} y={ops.y + HEAD + 22} className="bus-unit-tag">loan operations · deposit operations · payments & settlement</text>);
     inside = <>
-      <div className="bus-ceo" style={{ left: ceo[0] - 40, top: ceo[1] - 12, width: 80 }}>CEO</div>
+      <Block r={cb} label="CEO" tone="bank-l1 bus-ceo-block" open={!!o.ceo} toggle={() => set('ceo')} z={4}>{o.ceo && ctl && <CeoBody who="me" ctl={ctl} result={result}/>}</Block>
       <Block r={ops} label="Banking Operations" tone="bank-l1" open={opsOpen} toggle={() => set('bops')} z={1} info="loan · deposit · payment operations">
         {circ && <div className="bus-circuit" style={{ position: 'absolute', left: circ.x - ops.x, top: circ.y - ops.y, width: circ.w, height: circ.h }}><AgentCircuit map={map} agent="bank" scenario={scenario} selection={NONE} pick={() => {}} outside/></div>}
       </Block>
@@ -664,11 +794,79 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       {parts}
     </>;
   }
+  // ---- inside the competitor (27 Nov 2026): the same blocks as My Bank, its keys prefixed 'c:'. Operations opens into its
+  // breadboard (capacitors and their sources), the ALM Desk into its op-amp breadboard: exact copies of its netlist terms.
+  let compInside: ReactNode = null;
+  if (g.cin && compOn && result.ledger_comp) {
+    const { ops, tre, t: T } = g.cin, LC = (k: string, i = at) => readTrace(result, 'LedgerC:' + k)?.[i] ?? null, tv = (k: string) => readTrace(result, k)?.[at] ?? null;
+    const t1 = LC('tier1'), ref = tv('Comp_target_t1') ?? (cinfo && cinfo.target > 0 ? cinfo.target : LC('tier1', 0));
+    const d30 = tv('I(Bk_ftp30)') != null && tv('I(Bk_ftp)') != null ? tv('I(Bk_ftp30)')! - tv('I(Bk_ftp)')! : null;
+    const appetite = `risk appetite: Tier 1 ${ref == null ? '–' : ref.toFixed(1)}%`, cb = g.cin.ceo, yA = comp.y + HEAD + 46;
+    const VB: P = [2700, 860], opsBB = o['c:bops'] ? { x: ops.x + 10, y: ops.y + HEAD + 10, w: ops.w - 20, h: (ops.w - 20) * VB[1] / VB[0] } : null;
+    let parts: ReactNode = null;
+    if (!T) {
+      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [tre.x + tre.w / 2, yA], [tre.x + tre.w / 2, tre.y]], SIG, 'c-ceo', appetite, 0.5));
+      wires.push(arrow([[ops.x + ops.w, tre.y + 60], [tre.x, tre.y + 60]], SIG, 'c-x', 'stocks · flows', 0.5));
+      ['u₁ᶜ mortgage rate', 'u₂ᶜ savings rate', 'u₃ᶜ firm-loan rate'].forEach((nm, i) => { const y = tre.y + 110 + 36 * i; over.push(arrow([[tre.x, y], [ops.x + ops.w, y]], SIG, 'c-u' + i, nm, 0.5)); });
+    } else {
+      const { acc, sub, alco, sum, desk: dk, accF, almF } = T;
+      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [alco.x + alco.w / 2, yA], [alco.x + alco.w / 2, alco.y]], SIG, 'c-ceo', appetite, 0.5));
+      const ya = sub ? acc.y + HEAD + 30 : acc.y + 55;
+      if (sub) over.push(arrow([[ops.x + ops.w, ya], [sub.bal.x + 40, ya], [sub.bal.x + 40, sub.bal.y]], SIG, 'c-x', 'stocks · flows', 0));
+      else wires.push(arrow([[ops.x + ops.w, ya], [acc.x, ya]], SIG, 'c-x', 'stocks · flows', 0.5));
+      { const k = sub?.key, yy = k ? k.y + Math.min(k.h / 2, 45) : acc.y + 55, xm = alco.x - 45;
+        (k ? over : wires).push(arrow([[k ? k.x + k.w : acc.x + acc.w, yy], [xm, yy], [xm, sum[1]], [sum[0] - 17, sum[1]]], SIG, 'c-y', 'y Tier 1', 0.15)); }
+      wires.push(arrow([[sum[0], alco.y + alco.h], [sum[0], sum[1] - 17]], SIG, 'c-r', 'r Tier 1 target'));
+      const dt = (q: P): P => { const k = (dk.w - 16) / CDESK_VB[0]; return [dk.x + 8 + q[0] * k, dk.y + HEAD + 6 + q[1] * k]; };
+      const fbC = ctl ? (ctl.p.comp_desk ?? 1) > 0 : (cinfo?.desk ?? true), ec = fbC ? SIG : FB_OFF;
+      if (o['c:desk']) { const e = dt(CDESK_T.e), ly = dk.y - 28; over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e[1]], e], ec, 'c-e', 'e Tier 1', 0.6)); }
+      else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'c-e', 'e', 0.85));
+      over.push(fbSwitch(sum[0], sum[1] + 35, fbC, ctl ? () => ctl.set('comp_desk', fbC ? 0 : 1) : undefined, 'fb-c'));
+      ['u₁ᶜ mortgage rate', 'u₂ᶜ savings rate', 'u₃ᶜ firm-loan rate'].forEach((nm, i) => {
+        const yb = Math.max(accF.y + accF.h, dk.y + dk.h) + 30 + 22 * i, colX = ops.x + ops.w + 55 + 26 * i, ty = ops.y + HEAD + 60 + 40 * i;
+        const start = o['c:desk'] ? (() => { const u = dt(i === 2 ? CDESK_T.u3 : i ? CDESK_T.u2 : CDESK_T.u1), rx = dk.x + dk.w + 30 + 22 * i; return [u, [rx, u[1]], [rx, yb]]; })()
+          : [[dk.x, dk.y + 45 + 30 * i], [dk.x - 30 - 22 * i, dk.y + 45 + 30 * i], [dk.x - 30 - 22 * i, yb]];
+        over.push(arrow([...start, [colX, yb], [colX, ty], [ops.x + ops.w, ty]], SIG, 'c-u' + i, nm, 0.5)); });
+      const K = { desk: cinfo?.desk ?? true, target: ref ?? 0, Kp: cinfo?.Kp ?? 0.5, Ki: cinfo?.Ki ?? 0.5, rm0: LC('rate', 0) != null ? LC('rate', 0)! + (cinfo?.gap ?? 0) : 3.7, gap: cinfo?.gap ?? 0, rmStep: cinfo?.rmStep ?? 0, rsStep: cinfo?.rsStep ?? 0, rfStep: ctl?.p.comp_rf_pp ?? 0, stepYear: cinfo?.stepYear ?? 3 };
+      const piV = LC('rate') != null && d30 != null ? LC('rate')! - (K.rm0 - K.gap) - d30 - (result.year[at] >= result.year[0] + K.stepYear ? K.rmStep : 0) : null;
+      const aw = !(LC('rate') != null && LC('ib_loan_rate') != null && LC('rate')! <= LC('ib_loan_rate')! + 0.2 + 1e-6 && ref != null && t1 != null && ref - t1 < 0);
+      const d10 = tv('I(Bk_ftp10)') != null && tv('I(Bk_ftp)') != null ? tv('I(Bk_ftp10)')! - tv('I(Bk_ftp)')! : null;
+      const dv = { aw: aw ? 1 : 0, t1, d10, u3: LC('frate'), e: ref != null && t1 != null ? ref - t1 : null, pi: piV, d30, floor: LC('ib_loan_rate') != null ? LC('ib_loan_rate')! + 0.2 : null, u1: LC('rate'), u2: LC('srate'), myRs: tv('I(Bk_rs)') };
+      parts = <>
+        <Block r={almF} label="ALM" tone="bank-l2 bus-alm" z={0}/>
+        <Block r={acc} label="Accounting" tone="bank-l2" open={o['c:acc']} toggle={() => set('c:acc')} z={1} extra={<CmpBtn on={!!o.cmp} toggle={() => set('cmp')}/>}/>
+        {sub && STMT.map(([k, label, gid]) => <Block key={k} r={sub[k]} label={label} tone="bank-l3 bus-stmt" open={o['c:' + k]} toggle={() => set('c:' + k)} z={o['c:' + k] ? 5 : 3} info={tileValue(k, true)}>
+          {o['c:' + k] && <FitBody k={'c:' + k} onH={fitH} style={{ position: 'absolute', left: 6, right: 6, top: HEAD + 4, bottom: 6 }}>
+            <AtContext.Provider value={{ result, at }}><BankStatements key={`c-${gid}-${tourKey ?? 0}`} only={gid} comp compare={!!o.cmp} autoPlots={autoPlots?.['c:' + k]}/></AtContext.Provider></FitBody>}
+          {o['c:' + k] && <div className="bus-grip nodrag nopan" role="separator" aria-label={`Resize competitor ${label}`} title="Drag to make the box bigger or smaller (double-click: original size)"
+            onDoubleClick={e => { e.stopPropagation(); resize('c:' + k, null); }}
+            onPointerDown={e => { e.stopPropagation(); e.preventDefault(); const el = e.currentTarget, z = rf.getZoom(), x0 = e.clientX, y0 = e.clientY, s0 = sub[k]; el.setPointerCapture(e.pointerId);
+              const move = (ev: PointerEvent) => resize('c:' + k, [Math.max(240, s0.w + (ev.clientX - x0) / z), Math.max(HEAD + 120, s0.h + (ev.clientY - y0) / z)]);
+              const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
+              el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); }}/>}
+        </Block>)}
+        <Block r={alco} label="ALCO" tone="bank-l2"/>
+        <div className="map-node summing" style={{ position: 'absolute', left: sum[0] - 17, top: sum[1] - 17, width: 34, height: 34, zIndex: 2 }}/>
+        <Block r={dk} label={fbC ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbC ? '' : ' desk-open')} open={o['c:desk']} toggle={() => set('c:desk')}>
+          {o['c:desk'] && <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><CompDeskBoard K={K} v={dv}/></div>}
+        </Block>
+      </>;
+    }
+    compInside = <>
+      <Block r={cb} label="CEO" tone="bank-l1 bus-ceo-block" open={!!o['c:ceo']} toggle={() => set('c:ceo')} z={4}>{o['c:ceo'] && ctl && <CeoBody who="comp" ctl={ctl} result={result}/>}</Block>
+      <Block r={ops} label="Banking Operations" tone="bank-l1" open={o['c:bops']} toggle={() => set('c:bops')} z={1}>
+        {opsBB && <div className="bus-breadboard" style={{ position: 'absolute', left: opsBB.x - ops.x, top: opsBB.y - ops.y, width: opsBB.w, height: opsBB.h }}>
+          <CompOpsBoard v={{ mc: LC('mortgages'), depc: LC('savings'), ec: LC('equity'), wc: LC('interbank'), cashc: LC('reserves') != null && LC('cb_borrowing') != null ? LC('reserves')! - LC('cb_borrowing')! : null,
+            sc: tv('I(Bk_sc)') != null ? 100 * tv('I(Bk_sc)')! : null, lfc: LC('firm_loans'), sf: LC('fshare'), step2: result.year[at] >= result.year[0] + (cinfo?.stepYear ?? 3) ? cinfo?.rsStep ?? 0 : 0 }}/></div>}
+      </Block>
+      <Block r={tre} label="Treasury" tone="bank-l1" open={!!T} toggle={() => set('c:tre')} z={T ? 0 : 1}/>
+      {parts}
+    </>;
+  }
   const sotR: R = { x: fs.x + fs.w + 130, y: fs.y, w: 460, h: 800 };  // the SOT card right of the Financial sector
   const W = (sot ? sotR.x + sotR.w : fs.x + fs.w) + 120, H = Math.max(fs.y + fs.h, R.hm.y + R.hm.h, B.y + B.h, comp.y + comp.h, sot ? sotR.y + sotR.h : 0) + 140;  // (y from 0: the Government sits above the Housing Market)
   // the card of a clicked flow, return, bus or shock
-  let card: ReactNode = null;
-  if (pick) {
+  const cardFor = (pick: Pick): ReactNode => {
     const series = (signal: string) => readTrace(result, signal);
     const rows: { label: string; unit: string; y?: number[]; min?: number }[] = [];
     let title = '', note = '';
@@ -679,24 +877,37 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       if (f?.port && pick.kind === 'ret') { const y = series(effSig(f.id)), y0 = y?.find(x => x != null);  // as a change since the start: the level is a reference of the netlist (e.g. −60 at savings)
         rows.push({ label: 'e · change of the incentive since the start', unit: 'model units', y: y && y0 != null ? y.map(x => x == null ? x : x - y0) as number[] : undefined }); }
     } else if (pick.kind === 'bus') {
-      const b = BUSES.find(x => x.id === pick.id)!; title = b.label; note = 'One quantity on this bus: every flow below is in the same unit.';
+      const b = BUSES.find(x => x.id === pick.id)!; title = b.label; note = 'One quantity on this connection: every flow below is in the same unit.';
       b.flows.forEach(id => { const f = flowOf(id); if (f) rows.push({ label: f.label, unit: f.unit, y: series(f.signal) }); });
+    } else if (pick.kind === 'bflow' || pick.kind === 'cflow') {
+      const c = pick.kind === 'cflow', f = flowOf(pick.id), A = (c ? result.ledger_comp : result.ledger)?.accounts ?? {}, k = LED[pick.id]?.[0] ?? '';
+      title = `${c ? 'Competitor' : 'My Bank'}: ${f?.label ?? pick.id}`;
+      note = `The bank's own side of this flow, from its statements (${LED[pick.id]?.[2] ?? ''}). The households' side of the line is the netlist's flow.`;
+      if (A[k]) rows.push({ label: A[k].label, unit: A[k].unit, y: series((c ? 'LedgerC:' : 'Ledger:') + k) });
+      if (pick.id.startsWith('savings') && c) rows.push({ label: 'Its savings rate', unit: '%', y: series('LedgerC:srate') });
     } else if (pick.kind === 'ibf' || pick.kind === 'ibe') {
-      const A = result.ledger?.accounts ?? {}, row = (id: string) => { if (A[id]) rows.push({ label: A[id].label, unit: A[id].unit, y: series('Ledger:' + id) }); };
-      if (pick.id === 'loans') { title = 'Interbank loans'; note = 'Net borrowing from the financial sector: deposits of other banks + central-bank borrowing − reserves.'; row(pick.kind === 'ibf' ? 'cf_ib_loans' : 'ib_loan_rate'); }
+      const cc = pick.id.startsWith('c'), A = (cc ? result.ledger_comp : result.ledger)?.accounts ?? {}, row = (id: string) => { if (A[id]) rows.push({ label: A[id].label, unit: A[id].unit, y: series((cc ? 'LedgerC:' : 'Ledger:') + id) }); };
+      if (cc) { title = pick.id === 'cloans' ? 'Competitor: interbank loans' : 'Competitor: interbank interest'; note = 'The competitor\'s port on the interbank market.';
+        row(pick.kind === 'ibf' ? (pick.id === 'cloans' ? 'cf_ib_loans' : 'ib_interest') : (pick.id === 'cloans' ? 'ib_loan_rate' : 'rfr_short')); }
+      else if (pick.id === 'loans') { title = 'Interbank loans'; note = 'Net borrowing from the financial sector: deposits of other banks + central-bank borrowing − reserves.'; row(pick.kind === 'ibf' ? 'cf_ib_loans' : 'ib_loan_rate'); }
       else { title = 'Interbank interest'; note = pick.kind === 'ibf' ? 'Net interest paid to the financial sector.' : 'The risk-free curve the financial sector sets: Treasury reads it here and prices each product at its maturity.';
         if (pick.kind === 'ibf') row('ib_interest'); else ['rfr_short', 'rfr_10', 'rfr_30'].forEach(row); }
     } else if (pick.kind === 'shock' && sotRep) {
       title = 'Rate shock: ' + sotName; note = `Change of the zero rate per maturity (EU RTS 2024/856 sizes), a step in ${(result.year[0] + 3).toFixed(0)}. It moves the risk-free curve of the Financial sector; My Bank sees it only through the interbank port, where Treasury prices savings at the short end, firm loans at 10 years and mortgages at 30 years.`;
+    } else if (pick.kind === 'ce') {
+      // the competitor's effort on this line: the rate it sets for it (Jesse, 30 Nov 2026: only what is clicked)
+      const [k, nm] = pick.id === 'deposit' ? ['srate', 'savings rate'] : pick.id === 'firm' ? ['frate', 'firm-loan rate'] : ['rate', 'mortgage rate'];
+      title = `Competitor: its ${nm}`; note = 'e · the rate the competitor sets on this line; borrowers and savers compare it with My Bank\'s.';
+      rows.push({ label: `Its ${nm}`, unit: '%', y: series('LedgerC:' + k) });
     } else if (pick.kind === 'comp') {
-      title = 'Competitor bank'; note = 'Sharper mortgage rates, funded more by other banks, a thinner buffer (M. Mendel; values not calibrated).';
-      ([['Tier 1 capital ratio', 'I(Bk_t1c)'], ['Market share of mortgages', 'I(Bk_sharec)'], ['NSFR', 'I(Bk_nsfrc)'], ['Mortgage rate', 'I(Bk_rmc)']] as const).forEach(([l, k]) => rows.push({ label: l, unit: '%', y: series(k), min: k === 'I(Bk_t1c)' ? 6 : undefined }));
+      title = 'Competitor bank'; note = 'Its own ALM desk sets its mortgage rate; its savings rate is My Bank\'s plus its CEO\'s step. Values not calibrated.';
+      ([['Tier 1 capital ratio', 'I(Bk_t1c)'], ['Market share of mortgages', 'I(Bk_sharec)'], ['NSFR', 'I(Bk_nsfrc)'], ['Mortgage rate', 'I(Bk_rmc)'], ['Savings rate', 'I(Bk_rsc)']] as const).forEach(([l, k]) => rows.push({ label: l, unit: '%', y: series(k), min: k === 'I(Bk_t1c)' ? 6 : undefined }));
     } else {
       const d = map.disturbances.find(x => x.id === pick.id); title = d?.label ?? pick.id;
       if (d) rows.push({ label: 'd · shock', unit: d.unit, y: series(d.signal) });
     }
-    card = <div className="bus-pick nodrag nowheel" style={{ left: pick.at[0] + 14, top: pick.at[1] + 14 }} onClick={e => e.stopPropagation()}>
-      <div className="bus-pick-head"><b>{title}</b><button className="ghost small" aria-label="Close" onClick={() => setPick(null)}>×</button></div>
+    return <div key={pick.kind + ':' + pick.id} className="bus-pick nodrag nowheel" style={{ left: pick.at[0] + 14, top: pick.at[1] + 14 }} onClick={e => e.stopPropagation()}>
+      <div className="bus-pick-head"><b>{title}</b><button className="ghost small" aria-label="Close" onClick={() => closePick(pick)}>×</button></div>
       {note && <small>{note}</small>}
       {pick.kind === 'shock' && sotRep && (() => { const dz = sotRep.curves[pick.id].map((z, i) => z - sotRep.curves.base[i]), m = sotRep.maturities, W2 = 330, H2 = 120, lo = Math.min(-3.5, ...dz), hi = Math.max(3.5, ...dz);
         const sx = (T: number) => 30 + T / 30 * (W2 - 40), sy = (v: number) => 8 + (hi - v) / (hi - lo) * (H2 - 30);
@@ -706,50 +917,61 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
           {[0, 10, 20, 30].map(T => <text key={T} x={sx(T)} y={H2 - 6} textAnchor="middle" className="mini-tick">{T} yr</text>)}</svg>; })()}
       {rows.map(r => <div key={r.label}><div className="bus-pick-row">{r.label}</div>{r.y ? <StmtPlot y={r.y} at={at} years={result.year} unit={r.unit} label={r.label} min={r.min}/> : <small className="muted">Not in this run.</small>}</div>)}
     </div>;
-  }
+  };
   const agent = (id: string) => <Block key={id} r={R[id]} label={map.agents[id]?.label ?? id} tone="agent" open={o[id]} toggle={() => set(id)} info={`${Object.keys(map.layouts[id]?.ports ?? {}).length} port pairs`}>
     {o[id] && <div className="bus-circuit" style={{ position: 'absolute', left: 0, top: HEAD, width: R[id].w, height: R[id].h - HEAD }}>
       <AgentCircuit map={map} agent={id} scenario={scenario} selection={NONE} pick={() => {}} outside={id !== 'firms'} inputs={id === 'firms' ? firmIns : []}/></div>}
   </Block>;
-  return <div className="bus-diagram nodrag" style={{ width: W, height: H }} onClick={() => setPick(null)}>
+  return <div className="bus-diagram nodrag" style={{ width: W, height: H }}>
     <svg width={W} height={H} className="bus-wires">{wires}</svg>
-    <Block r={R.hm} label="Housing Market" tone={o.hm ? 'system-group' : 'system-closed'} open={o.hm} toggle={() => set('hm')} z={0} info="4 agents · 6 buses"/>
+    <Block r={R.hm} label="Housing Market" tone={o.hm ? 'system-group' : 'system-closed'} open={o.hm} toggle={() => set('hm')} z={0} info="4 agents · 6 connections"/>
     {o.hm && CPB4.map(agent)}
     <Block r={R.gov} label="Government" tone="reference" info="owner-occupier subsidy (d)"/>
     <Block r={fs} label="Financial sector" tone={o.fs ? 'fin-group' : 'fin-closed'} open={o.fs} toggle={() => set('fs')} z={0} info="Other banks · Central bank"/>
     {o.fs && <><Block r={ob} label="Other banks" tone="fin-closed" info="deposits with the bank · premium"/><Block r={cbk} label="Central bank" tone="fin-closed" info="reserves · lending at rate + 1 pp"/>
-      <div className="bus-fs-note" style={{ left: fs.x + 20, top: cbk.y + cbk.h + 18, width: fs.w - 40 }}>risk-free curve: set outside the model (ECB AAA); it reaches the banks on the interbank bus</div>
+      <div className="bus-fs-note" style={{ left: fs.x + 20, top: cbk.y + cbk.h + 18, width: fs.w - 40 }}>risk-free curve: set outside the model (ECB AAA); it reaches the banks through the interbank market</div>
       <YieldCurve r={yc} result={result} at={at}
         shock={sotName && sotRep ? { m: sotRep.maturities, dz: sotRep.curves[sot].map((z, i) => z - sotRep.curves.base[i]), name: sotName, after: result.year[at] >= result.year[0] + 3 } : undefined}/></>}
     {sotName && sotRep && <SotCard r={sotR} rep={sotRep} sel={sot} pick={setSot}/>}
     {/* the competitor: a bank like My Bank; open (+) it shows its own statements (Jesse) */}
-    <Block r={comp} label="Competitor bank" tone={'bank-closed bus-comp' + (compOn ? '' : ' off') + (o.comp ? ' open' : '')} z={2} open={o.comp} toggle={compOn ? () => set('comp') : undefined}>
-      {o.comp && compOn && result.ledger_comp && (() => { const box = (gid: string, label: string, x: number, y: number, w: number, h: number) =>
-        <div key={gid} className="map-node bank-l3 bus-stmt open comp-stmt" style={{ position: 'absolute', left: x, top: y, width: w, height: h }}>
-          <div className="block-head"><strong>{label}</strong></div>
-          <div className="bus-stmt-body nowheel" style={{ position: 'absolute', left: 6, right: 6, top: HEAD + 4, bottom: 6, overflow: 'auto' }}>
-            <AtContext.Provider value={{ result, at }}><BankStatements only={gid} comp/></AtContext.Provider></div></div>;
-        return <>{box('income', 'Income statement', 20, HEAD + 20, 380, HEAD + 330)}{box('ratios', 'Metrics', 20, HEAD + 20 + HEAD + 330 + 20, 380, HEAD + 300)}{box('balance', 'Balance sheet', 430, HEAD + 20, 580, HEAD + 330)}</>; })()}
+    <Block r={comp} label="Competitor bank" tone={'bank-closed bus-comp' + (compOn ? '' : ' off') + (o.comp ? ' open' : '')} z={o.comp ? 0 : 2} open={o.comp} toggle={compOn ? () => set('comp') : undefined} extra={<>{ctl && <CompSwitch on={compOn} toggle={() => { if (compOn) ctl.set('competitor', 0); else { ctl.set('comp_gap_pp', 0); ctl.set('comp_t1_target_pct', 0); ctl.set('competitor', 1); } }}/>}
+      {compOn && <CurveBtn on={!!o['c:curve']} toggle={() => set('c:curve')} who="the competitor"/>}</>}>
     </Block>
-    <BankCurve r={{ x: B.x - 20, y: B.y - 330, w: 300, h: 210 }} result={result} at={at}
-      shockIdx={sot ? Math.max(0, result.year.findIndex(y => y >= result.year[0] + 3) - 1) : null}/>
-    <Block r={B} label="My Bank" tone={o.bank ? 'bank-group' : 'bank-closed'} open={o.bank} toggle={() => set('bank')} z={0} info="Treasury · Operations"/>
+
+    <Block r={B} label="My Bank" tone={o.bank ? 'bank-group' : 'bank-closed'} open={o.bank} toggle={() => set('bank')} z={0} info="Treasury · Operations" extra={<CurveBtn on={!!o.curve} toggle={() => set('curve')} who="My Bank"/>}/>
     {inside}
+    {o.curve && <BankCurve r={g.inner?.curve ?? { x: B.x + 16, y: B.y + HEAD + 12, w: B.w - 32, h: Math.min(250, B.h - HEAD - 24) }} result={result} at={at}
+      shockIdx={sot ? Math.max(0, result.year.findIndex(y => y >= result.year[0] + 3) - 1) : null}/>}
+    {o['c:curve'] && compOn && <BankCurve comp r={g.cin?.curve ?? { x: comp.x + 20, y: comp.y + HEAD + 12, w: comp.w - 40, h: Math.min(240, comp.h - HEAD - 24) }} result={result} at={at}
+      shockIdx={sot ? Math.max(0, result.year.findIndex(y => y >= result.year[0] + 3) - 1) : null}/>}
+    {compInside}
     <DotLayer W={W} H={H} paths={dots} playing={playing}/>
     <svg width={W} height={H} className="bus-wires bus-over">{over}</svg>
-    {card}
+    {picks.map(cardFor)}
   </div>;
 }
 
 const nodeTypes = { diagram: Diagram };
 
-type ShockProps = { crisisOn: boolean; shock: number; setShock: (k: number) => void; alm: boolean; setAlm: (v: boolean) => void; story: number; setStory: (k: number) => void };
-const STORY = ['', 'Covid (2020) and the 2008 financial crisis hit the economy. Press Play: My Bank\'s ALM desk keeps its Tier 1 and NSFR on target.',
-  'The same shocks with a competitor: 0.3 pp sharper on mortgages and steering to a thin 8% Tier 1 with its own desk. It wins market share, and in the crisis it passes the cost on to its borrowers.',
-  'Supervisory Outlier Test, without Covid or the crisis: a regulatory rate shock enters the market rates. Compare My Bank\'s rates with the market curve, and the change in value (ΔEVE) and income (ΔNII) per scenario.'];
-function Inner({ result, desk, patch, toolsSlot, crisisOn, shock, setShock, alm, setAlm, story, setStory }: { result: Result; desk: ReactNode; patch: (m: MapData) => MapData; toolsSlot?: HTMLElement | null } & ShockProps) {
+// the tour's bar at the bottom of the canvas (as the government tour's TourBar): steps, text, Back / Next, leave (×)
+function BankTourBar({ step, go, exit, onAction }: { step: number; go: (i: number) => void; exit: () => void; onAction?: (id: string) => void }) {
+  const t = BANK_TOUR[step];
+  return <div className="tour-bar bank-tour" role="region" aria-label="Guided tour" onClick={e => e.stopPropagation()}>
+    <div className="tour-steps">{BANK_TOUR.map((x, i) => <button key={i} className={i === step ? 'on' : i < step ? 'done' : ''} title={x.title} aria-label={`Step ${i + 1}: ${x.title}`} onClick={() => go(i)}>{i + 1}</button>)}</div>
+    <div className="tour-text"><strong>{step + 1}. {t.title}</strong><span>{t.text}</span></div>
+    <div className="tour-nav">{t.action && onAction && <button className="secondary tour-action" onClick={() => onAction(t.action!.id)}>{t.action.label}</button>}
+      <button className="ghost" disabled={step === 0} onClick={() => go(step - 1)}><ChevronLeft size={15}/> Back</button>
+      <button className="primary" disabled={step === BANK_TOUR.length - 1} onClick={() => go(step + 1)}>Next <ChevronRight size={15}/></button>
+      <button className="ghost" aria-label="Leave the tour" title="Leave the tour (the scenario stays)" onClick={exit}><X size={15}/></button></div>
+  </div>;
+}
+
+
+type ShockProps = { crisisOn: boolean; shock: number; setShock: (k: number) => void; alm: boolean; setAlm: (v: boolean) => void; story: number; setStory: (k: number) => void; caption?: string; cinfo?: CompInfo; ctl?: Ctl; onAction?: (id: string) => void; onLab?: (i: number, me: 'open' | 'closed', comp: 'open' | 'closed') => void };
+const LAB = 99;  // the Rate lab's run on the canvas (its caption), not a tour step
+function Inner({ result, desk, patch, toolsSlot, crisisOn, shock, setShock, alm, setAlm, story, setStory, caption, cinfo, ctl, onAction }: { result: Result; desk: ReactNode; patch: (m: MapData) => MapData; toolsSlot?: HTMLElement | null } & ShockProps) {
   const n = result.year.length;
-  const [buses, setBuses] = useState(true);
+  const buses = true;  // the Ports view switch is gone (Jesse, 27 Nov 2026): always the combined lines
   // Supervisory Outlier Test: '' = no rate shock; a scenario id shows it on the canvas (report fetched once)
   // the rate shock is a scenario input (Bank.tsx: shock_scen): choosing one runs the whole bank netlist with it
   const sot = shock > 0 ? SOT_SC[shock - 1] : '', [sotRep, setSotRep] = useState<SotReport | null>(null);
@@ -773,39 +995,47 @@ function Inner({ result, desk, patch, toolsSlot, crisisOn, shock, setShock, alm,
   const set = useCallback((k: string) => setO(old => {
     const next: Open = { ...old, [k]: !old[k] };
     const subs = STMT.map(x => x[0]);
-    if (k === 'bank' && !next.bank) for (const x of ['bops', 'tre', 'bs', 'acc', 'desk', ...subs]) next[x] = false;
+    if (k === 'bank' && !next.bank) for (const x of ['ceo', 'bops', 'tre', 'bs', 'acc', 'desk', ...subs]) next[x] = false;
     if (k === 'bops' && !next.bops) next.bs = false;
     if (k === 'tre' && !next.tre) for (const x of ['acc', 'desk', ...subs]) next[x] = false;
     if (k === 'hm' && !next.hm) for (const x of CPB4) next[x] = false;
     if (k === 'acc' && !next.acc) for (const x of subs) next[x] = false;
+    // the competitor's blocks (prefix 'c:'), the same rules; they open in place
+    if (k === 'comp' && !next.comp) for (const x of ['ceo', 'bops', 'tre', 'acc', 'desk', ...subs]) next['c:' + x] = false;
+    if (k === 'c:tre' && !next['c:tre']) for (const x of ['acc', 'desk', ...subs]) next['c:' + x] = false;
+    if (k === 'c:acc' && !next['c:acc']) for (const x of subs) next['c:' + x] = false;
+    if (k.startsWith('c:')) return next;
     if (!map) return next;
     const g = geometry(next, map, sizes), byId: Record<string, R | undefined> = { ...g.R, ...g.inner?.t?.sub, bops: g.inner?.ops, tre: g.inner?.tre, bs: g.inner?.bs, acc: g.inner?.t?.acc, desk: g.inner?.t?.desk };
     const target = next[k] ? byId[k] : subs.includes(k) ? byId.acc : (k === 'bs') ? g.inner?.ops : (k === 'acc' || k === 'desk') ? g.inner?.tre : (k === 'bops' || k === 'tre') ? g.R.bank : undefined;
-    if (k === 'acc' || k === 'fs' || subs.includes(k)) return next;  // Accounting and its statements open in place, no zoom (Jesse)
+    if (k === 'acc' || k === 'fs' || k === 'ceo' || k === 'curve' || k === 'cmp' || subs.includes(k)) return next;  // Accounting and its statements open in place, no zoom (Jesse)
     window.setTimeout(() => { if (target) rf.fitBounds({ x: target.x - 40, y: target.y - 40, width: target.w + 80, height: target.h + 80 }, { duration: 450 }); else rf.fitView({ duration: 450, padding: 0.04 }); }, 40);
     return next;
   }), [rf, map, sizes]);
+  const autoPlots = useMemo(() => story > 0 && story !== LAB ? BANK_TOUR[story - 1]?.plots : undefined, [story]);
   const nodes = useMemo<Node[]>(() => map ? [{ id: 'd', type: 'diagram', position: { x: 0, y: 0 }, draggable: false, selectable: false, focusable: false, style: { pointerEvents: 'all' },
-    data: { result, o, set, map, scenario, desk, buses, sizes, resize, crisisOn, sot, sotRep, setSot } }] : [], [result, o, set, map, scenario, desk, buses, sizes, resize, crisisOn, sot, sotRep, setSot]);
+    data: { result, o, set, map, scenario, desk, buses, sizes, resize, crisisOn, sot, sotRep, setSot, cinfo, ctl, autoPlots, tourKey: story } }] : [], [result, o, set, map, scenario, desk, buses, sizes, resize, crisisOn, sot, sotRep, setSot, cinfo, ctl, autoPlots, story]);
   const tick = useMemo(() => ({ at: Math.min(at, n - 1), playing }), [at, n, playing]);
   // a story step opens the blocks it is about and fits the view
+  // a tour step (BankTour.ts) opens the blocks it is about, fits the view and may start Play
   useEffect(() => { if (!story) return;
-    setO(story === 1 ? { bank: true, tre: true, acc: true, bal: true, key: true } : story === 2 ? { comp: true } : { fs: true });
+    const t = story === LAB ? null : BANK_TOUR[story - 1];
+    setO(t ? { ...t.open } : { bank: true, comp: true });
+    if (t?.play) { setAt(0); setPlaying(true); } else setPlaying(false);
     const id = window.setTimeout(() => rf.fitView({ duration: 500, padding: 0.04 }), 700); return () => window.clearTimeout(id); }, [story, rf]);
   const tools = <div className="bus-time">
-      <div className="segmented small story-steps" role="group" aria-label="Story">{[1, 2, 3].map(k => <button key={k} className={story === k ? 'active' : ''} aria-pressed={story === k} onClick={() => setStory(k)}>{k} {['', 'Crises', 'Competitor', 'SOT'][k]}</button>)}</div>
+      <button className={story > 0 && story !== LAB ? 'primary small' : 'secondary small'} onClick={() => setStory(story > 0 && story !== LAB ? 0 : 1)}>Guided tour</button>
       <button className="ghost" aria-label={playing ? 'Pause' : 'Play through time'} onClick={() => { if (at >= n - 1) setAt(0); setPlaying(p => !p); }}>{playing ? <Pause size={14}/> : <Play size={14}/>}</button>
       <span>{result.year[Math.min(at, n - 1)].toFixed(1)}</span>
       <input type="range" min={0} max={n - 1} value={Math.min(at, n - 1)} onChange={e => { setPlaying(false); setAt(+e.target.value); }}/>
-      <div className="segmented small" role="group" aria-label="Connections"><button className={!buses ? 'active' : ''} aria-pressed={!buses} onClick={() => setBuses(false)}>Ports</button><button className={buses ? 'active' : ''} aria-pressed={buses} onClick={() => setBuses(true)}>Buses</button></div>
-      <div className="segmented small" role="group" aria-label="ALM desk"><button className={alm ? 'active' : ''} aria-pressed={alm} onClick={() => setAlm(true)}>Desk on</button><button className={!alm ? 'active' : ''} aria-pressed={!alm} onClick={() => setAlm(false)}>Desk off</button></div>
+      <div className="segmented small" role="group" aria-label="My Bank's feedback" title="Closed loop: the ALM desk corrects its rates on the Tier 1 and NSFR errors. Open loop: the desk still sets the rates, without feedback."><button className={alm ? 'active' : ''} aria-pressed={alm} onClick={() => setAlm(true)}>Closed loop</button><button className={!alm ? 'active' : ''} aria-pressed={!alm} onClick={() => setAlm(false)}>Open loop</button></div>
       <label className="sot-pick">Rate shock (SOT) <select aria-label="Rate shock (SOT)" value={sot} onChange={e => setSot(e.target.value)}>
         <option value="">none</option>{SOT_SC.map(sc => <option key={sc} value={sc}>{sc.replace('_', ' ').replace(/^./, c => c.toUpperCase())}</option>)}</select></label>
       <button className="ghost small" onClick={() => { setO({}); window.setTimeout(() => rf.fitView({ duration: 450, padding: 0.04 }), 40); }}>Close all</button>
     </div>;
   return <>
     {toolsSlot ? createPortal(tools, toolsSlot) : tools}
-    <div className="bus-canvas">{story > 0 && <div className="story-caption"><b>Step {story}.</b> {STORY[story]}</div>}{map ? <Tick.Provider value={tick}><ReactFlow nodes={nodes} edges={[]} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.04 }} minZoom={0.05} maxZoom={4} proOptions={{ hideAttribution: true }} nodesDraggable={false}><Controls showInteractive={false}/></ReactFlow></Tick.Provider> : <p className="muted">Loading the model…</p>}</div>
+    <div className={'bus-canvas' + (story > 0 && story !== LAB ? ' touring tour-' + story : '')}>{story > 0 && story !== LAB && <BankTourBar step={story - 1} go={i => setStory(i + 1)} exit={() => setStory(0)} onAction={onAction}/>}{story === LAB && caption && <div className="story-caption"><b>Rate lab.</b> {caption}</div>}{map ? <Tick.Provider value={tick}><ReactFlow nodes={nodes} edges={[]} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.04 }} minZoom={0.05} maxZoom={4} proOptions={{ hideAttribution: true }} nodesDraggable={false}><Controls showInteractive={false}/></ReactFlow></Tick.Provider> : <p className="muted">Loading the model…</p>}</div>
   </>;
 }
 

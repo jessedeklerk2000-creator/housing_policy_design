@@ -21,5 +21,5 @@ await open('ALM Reporting'); await shot('map_reporting');
 await page.reload(); await page.waitForSelector('.map-canvas .react-flow__node', { timeout: 40000 }); await page.waitForTimeout(2500);
 await page.locator('.react-flow__node').filter({ hasText: 'ALM Desk' }).first().click(); await page.waitForTimeout(1200);
 const panel = await page.locator('aside.inspector').last().textContent().catch(() => '');
-await page.getByRole('button', { name: 'Desk off' }).click(); await page.waitForTimeout(4000); await shot('map_deskoff');
+await page.getByRole('button', { name: 'Open loop' }).click(); await page.waitForTimeout(4000); await shot('map_deskoff');
 console.log(JSON.stringify({ labels: labels.slice(0, 12), panel: (panel || '').slice(0, 160), errors })); process.exit(0);
