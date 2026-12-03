@@ -2,7 +2,7 @@
 // Structure after Q. Emanuels' DynaBI statement network (statement blocks of sections and accounts; each account opens
 // into its formula, inputs and source); content after Menkveld (2025) Fig. 2-2/2-3 and the bank netlist
 // (backend/housing/bank_ledger.py). Values in model units (mortgage book 100 at the start), flows per year.
-import { useContext, useEffect, useState, type ReactElement } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactElement } from 'react';
 import { AtContext, readTrace } from './ModelMap';
 import type { Ledger } from './types';
 
@@ -19,8 +19,45 @@ const RATIO_OVER: Record<string, string> = { tier1: 'rwa', nsfr: 'rsf', leverage
 // The signals from the statements into the metrics (what ALM Reporting reads off the sheet)
 export const KEY_INPUTS: [string, string][] = [['equity', 'equity'], ['mortgages', 'mortgages'], ['firm_loans', 'loans to firms'], ['savings', 'savings'], ['interbank', 'other banks'], ['assets', 'total assets'], ['net_profit', 'net profit']];
 
+// Where a number comes from in the model (Jesse, 3 Dec 2026: 'show where these flows come from'): the lines on the
+// canvas behind a statement line. An opened line lists them under its formula, and the canvas lights them up (the
+// lines of every account it is built from, followed down through its inputs).
+const ORIGIN: Record<string, [string, string]> = {
+  mortgages: ['mortgage', 'Mortgages line: new lending and prepayments (housing market: movers, house prices)'],
+  ii_mortgages: ['mortgage', 'Mortgages line, channel 2: mortgage interest'],
+  savings: ['deposit', 'Deposits line: households’ savings'],
+  ie_savings: ['deposit', 'Deposits line, channel 2: savings interest'],
+  firm_loans: ['firm', 'Firm credit line: loans to firms'],
+  ii_firms: ['firm', 'Firm credit line, channel 2: loan interest'],
+  interbank: ['interbank', 'Interbank line: funding from other banks (the financial crisis)'],
+  cb_borrowing: ['interbank', 'Interbank line: the central bank'],
+  ie_interbank: ['interbank', 'Interbank line, channel 2: interbank interest'],
+  ii_reserves: ['interbank', 'Interbank line: the risk-free rate on reserves'],
+  rw_mortgages: ['house', 'Housing market: the house price sets the LTV, which sets the DNB risk weight'],
+  impairments: ['house', 'Housing market: losses on loans under water (house price)'],
+};
+// the statements' net profit reaches equity through cumulative lines; follow it there
+const VIA: Record<string, string[]> = { equity: ['net_profit'], retained_cum: ['net_profit'], net_profit: ['nii', 'impairments'] };
+export const OriginCtx = createContext<(owner: string, lines: string[], accts?: Record<string, string[]>) => void>(() => {});
+// statement lines an opened line is built from (3 Dec 2026, Jesse: 'Tier 1 and NSFR light the same lines; show the
+// balance-sheet numbers, there is the difference'): account id -> the opened lines' tags, per bank ('me' / 'comp')
+export const LitAcctCtx = createContext<{ me: Record<string, string[]>; comp: Record<string, string[]> }>({ me: {}, comp: {} });
+const TAG: Record<string, string> = { tier1: 'Tier 1', nsfr: 'NSFR', rwa: 'RWA', asf: 'ASF', rsf: 'RSF', leverage: 'Leverage', ltd: 'LtD', lcr: 'LCR' };
+// stops at balance-sheet lines (stop): Tier 1 = equity ÷ (risk weight × mortgages + loans to firms), not everything that
+// ever fed equity
+function inputsOf(id: string, accounts: Record<string, { inputs: string[] }>, stop: Set<string>, seen = new Set<string>()): string[] {
+  if (seen.has(id)) return []; seen.add(id);
+  return (accounts[id]?.inputs ?? []).flatMap(i => [i, ...(stop.has(i) ? [] : inputsOf(i, accounts, stop, seen))]);
+}
+function originsOf(id: string, accounts: Record<string, { inputs: string[] }>, seen = new Set<string>()): string[] {
+  if (seen.has(id)) return []; seen.add(id);
+  const own = ORIGIN[id] ? [id] : [];
+  return [...own, ...[...(accounts[id]?.inputs ?? []), ...(VIA[id] ?? [])].flatMap(i => originsOf(i, accounts, seen))];
+}
+
 export function BankStatements({ part = 'all', only, comp = false, compare = false, autoPlots }: { part?: 'all' | 'statements' | 'ratios'; only?: string; comp?: boolean; compare?: boolean; autoPlots?: string[] }) {  // comp: the competitor's statements; compare: plots show both banks (30 Nov 2026)
   const { result, at } = useContext(AtContext);
+  const litAll = useContext(LitAcctCtx);
   const [all, setAll] = useState(false), [open, setOpen] = useState<Set<string>>(new Set()), [plots, setPlots] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Record<string, [number, number]>>({});
   const [cmpK, setCmpK] = useState<Set<string>>(new Set());  // compare per plot card (30 Nov 2026)
   // plots a tour step opens (account ids of this statement)
@@ -28,6 +65,13 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
   useEffect(() => { if (only && autoKey) setPlots(new Set(autoKey.split(',').map(id => `${only}/${id}`))); }, [only, autoKey]);
   const other = comp ? 'Ledger:' : 'LedgerC:', hasOther = (id: string) => !!result && !!readTrace(result, other + id)?.some(x => x != null && x !== 0);
   const L: Ledger | undefined = comp ? result?.ledger_comp : result?.ledger, PRE = comp ? 'LedgerC:' : 'Ledger:';
+  const report = useContext(OriginCtx), owner = (comp ? 'c:' : '') + (only ?? part), openKey = [...open].sort().join('|');
+  useEffect(() => { if (!L) return; const ids = [...new Set([...open].flatMap(k => originsOf(k.split('/').pop()!, L.accounts)))];
+    const balIds = new Set((L.groups.find(g => g.id === 'balance')?.sections ?? []).flatMap(x => x.accounts));
+    const accts: Record<string, string[]> = {};
+    for (const k of open) { const id = k.split('/').pop()!, tag = TAG[id] ?? L.accounts[id]?.label ?? id; for (const i of inputsOf(id, L.accounts, balIds)) (accts[i] ??= []).includes(tag) || accts[i].push(tag); }
+    report(owner, [...new Set(ids.map(i => ORIGIN[i][0]))], accts); }, [openKey, L, owner, report]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => report(owner, []), [owner, report]);
   if (!result || !L) return <div className="stmt-empty">Run the simulation to see the statements.</div>;
   const val = (id: string) => { const t = readTrace(result, PRE + id); return t ? t[at] : undefined; };
   const series = (id: string) => readTrace(result, PRE + id) ?? [];
@@ -51,7 +95,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
     return <div key={k} className={'stmt-entry' + (depth ? ' sub' : '')}>
       <div className={'stmt-line' + (plots.has(k) ? ' plotted' : '')}><button className={'stmt-row' + (TOTALS.has(id) && !depth ? ' total' : '') + (check ? ' check' : '')} onClick={() => toggle(k)} title={a.formula}>
         <span className="stmt-op">{op}</span>
-        <span className="stmt-label">{a.label}</span>
+        <span className="stmt-label">{a.label}{depth === 0 && (comp ? litAll.comp : litAll.me)[id]?.map(t => <i key={t} className={'stmt-tag tag-' + t.replace(/\W/g, '').toLowerCase()} title={`${a.label} is part of ${t}`}>{t}</i>)}</span>
         <span className="stmt-bar">{depth === 0 && !check && <i className={(x ?? 0) < 0 ? 'neg' : ''} style={{ left: `${left}%`, width: `${w}%` }}/>}</span>
         <b className={'stmt-val' + (ok === undefined ? '' : ok ? ' ok' : ' bad') + (plots.has(k) ? ' plotted' : '')} role="button" title="Click to plot over time" onClick={ev => { ev.stopPropagation(); togglePlot(k); }}>{show(id, x)}{check && ok !== undefined && (ok ? ' ✓' : ' ✗')}</b>
         <span className="stmt-fold">{isOpen ? '−' : '+'}</span>
@@ -69,6 +113,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
         <StmtPlot y={s} at={at} years={result.year} unit={a.unit} label={a.label} min={a.minimum} y2={compare || cmpK.has(k) ? readTrace(result!, other + id) ?? undefined : undefined} names={comp ? ['Competitor', 'My Bank'] : ['My Bank', 'Competitor']}/></div>}</div>
       {isOpen && <div className="stmt-drill">
         <div className="stmt-formula">{a.label} = {a.formula}</div>
+        {(() => { const o = [...new Set(originsOf(id, L.accounts))]; return o.length ? <div className="stmt-origin"><b>From the model</b> (lit on the canvas): {o.map(i => <span key={i}>{ORIGIN[i][1]}</span>)}</div> : null; })()}
         {a.inputs.filter(i => L.accounts[i]).map(i => row(i, k, depth + 1, RATIO_OVER[id] === i ? '÷' : MINUS[id]?.includes(i) ? '−' : '+'))}
         <div className="stmt-source">{a.unit} · {a.source}{a.minimum !== undefined ? ` · minimum ${a.minimum}% (regulatory threshold)` : ''}{a.note ? ` · ${a.note}` : ''}</div>
       </div>}
@@ -110,7 +155,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
     <div className={'stmt-grid' + (part === 'statements' ? ' no-key' : '')}>
       <div className="stmt-col">{block('income')}{block('equity')}{L.groups.some(g => g.id === 'cashflow') && block('cashflow')}</div>
       <div className="stmt-col">{link('income', 'balance')}{block('balance')}</div>
-      {part === 'all' && <>{signals}<div className="stmt-col stmt-key">{block('ratios')}</div></>}
+      {part === 'all' && <>{signals}<div className="stmt-col stmt-key">{block('ratios')}{block('portfolio')}</div></>}
     </div>
   </div>;
 }
@@ -121,10 +166,13 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names }: { y: (nu
   // compare with very different levels (My Bank 126% against 41%): both as an index, start = 100, so both moves show (30 Nov 2026)
   const first = (a: number[]) => a.find(Number.isFinite) ?? NaN, raw1 = y.map(v => v ?? NaN), raw2 = y2?.map(v => v ?? NaN);
   const f1 = first(raw1), f2 = raw2 ? first(raw2) : NaN;
-  const indexed = !!raw2 && Number.isFinite(f1) && Number.isFinite(f2) && f1 * f2 > 0 && Math.max(Math.abs(f1), Math.abs(f2)) > 2 * Math.min(Math.abs(f1), Math.abs(f2));
+  // compare: always as an index, start = 100 (Jesse, 2 Dec 2026: mixing index and levels was confusing); a line that starts at 0 or
+  // with opposite signs cannot be indexed and stays in levels
+  const indexed = !!raw2 && Number.isFinite(f1) && Number.isFinite(f2) && f1 * f2 > 0;
   const W = 330, H = 96, pad = 6, ok = indexed ? raw1.map(v => 100 * v / f1) : raw1, ok2 = indexed ? raw2!.map(v => 100 * v / f2) : raw2, fin = [...ok, ...(ok2 ?? [])].filter(Number.isFinite);
   if (!fin.length) return null;
-  let lo = Math.min(...fin, ...(min !== undefined ? [min] : [])), hi = Math.max(...fin, ...(min !== undefined ? [min] : [])); if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  let lo = Math.min(...fin, ...(min !== undefined ? [min] : [])), hi = Math.max(...fin, ...(min !== undefined ? [min] : [])); { const mid = (lo + hi) / 2, minSpan = Math.max(0.01, 1e-3 * Math.abs(mid));  // a series at rest: solver noise (±0.0002) must not fill the card as steps (Jesse, 3 Dec 2026)
+    if (hi - lo < minSpan) { lo = mid - minSpan / 2; hi = mid + minSpan / 2; } }
   // a minimum range of ±2.5% of the level (30 Nov 2026): a nearly flat line (0.92 to 0.93) no longer looks like a jump
   { const mid = (hi + lo) / 2, half = Math.max((hi - lo) / 2, 0.025 * Math.abs(mid)); lo = mid - half; hi = mid + half; }
   const m = (hi - lo) * 0.1; lo -= m; hi += m;
@@ -142,5 +190,5 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names }: { y: (nu
     {Number.isFinite(ok[at]) && <circle cx={sx(at)} cy={sy(ok[at])} r={3.5} style={{ fill: c1 ?? "var(--plot, #3f9a1f)" }}/>}
     <text x={W - pad} y={11} textAnchor="end" className="mini-tick">{f(hi - m)}</text><text x={W - pad} y={H - 18} textAnchor="end" className="mini-tick">{f(lo + m)}</text>
     <text x={pad} y={H - 3} className="mini-tick">{years[0].toFixed(0)}</text><text x={W - pad} y={H - 3} textAnchor="end" className="mini-tick">{years[years.length - 1].toFixed(0)}</text>
-  </svg><small>{indexed ? 'index, start = 100' : unit}{ok2 && names && <> · <b style={{ color: c1 }}>{names[0]} {Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'}</b> · <b style={{ color: c2 }}>{names[1]} {raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'}</b></>}</small></div>;
+  </svg><small>{indexed ? <b>Index, start = 100</b> : ok2 ? `${unit} (starts at 0: no index)` : unit}{ok2 && names && <> · <b style={{ color: c1 }}>{names[0]} {indexed && Number.isFinite(ok[at]) ? f(ok[at]) : Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'}</b> · <b style={{ color: c2 }}>{names[1]} {indexed && ok2 && Number.isFinite(ok2[at]) ? f(ok2[at]) : raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'}</b>{indexed && <> <span className="muted">(now {Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'} · {raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'} {unit})</span></>}</>}</small></div>;
 }

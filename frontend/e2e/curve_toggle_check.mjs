@@ -8,7 +8,7 @@ await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitFo
 const n = () => page.locator('.bank-curve').count(), res = { start: await n() };
 await page.getByRole('button', { name: "Show My Bank's rates chart" }).click(); await page.waitForTimeout(700); res.mine = await n();
 await page.locator('.bus-canvas').screenshot({ path: `${out}/curve_closed.png` });
-await page.getByRole('button', { name: 'Guided tour' }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: /^Step 4:/ }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Leave the tour' }).click();  /* tour step 4: the competitor in the circuit */ await page.waitForTimeout(7000);
+await page.getByRole('button', { name: 'Guided tour' }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: /^Step 6:/ }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Leave the tour' }).click();  /* tour step 4: the competitor in the circuit */ await page.waitForTimeout(7000);
 res.afterStory = await n();  // a story step resets the open blocks
 await page.getByRole('button', { name: "Show the competitor's rates chart" }).click(); await page.waitForTimeout(700);
 await page.getByRole('button', { name: "Show My Bank's rates chart" }).click(); await page.waitForTimeout(700); res.both = await n();

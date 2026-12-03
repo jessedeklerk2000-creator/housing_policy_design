@@ -78,22 +78,20 @@ export function BalanceBoard({ v }: { v: Vals }) {
 // ---------- the competitor (27 Nov 2026, Jesse: an electrical engineer must be able to rebuild the netlist from these
 // boards). Every term of its B-sources in bank_netlist.desk() is on the board with its value: time in years, so C = 1
 // and an integrator R = 1/Ki. Rates in % (the netlist works in decimals: 1% = 0.01).
-export type CompK = { desk: boolean; target: number; Kp: number; Ki: number; rm0: number; gap: number; rmStep: number; rsStep: number; rfStep?: number; stepYear: number };
+export type CompK = { desk: boolean; target: number; Kp: number; Ki: number; Kp_ftp?: number; Ki_ftp?: number; rm0: number; gap: number; rmStep: number; rsStep: number; rfStep?: number; stepYear: number };
 
-/** Competitor's ALM Desk: rmc = max(rm0 − gap + Δr30 + step1 + s·(Kp·e + Ki·∫g·e dt), r_IB + 0.2 pp), g = anti-windup; rsc = rs + step2. */
+/** Competitor's ALM Desk (2 Dec 2026: the same two loops as My Bank's, no floor): rmc = rm0 − gap + Δr30 + ΔFTP + step1 + s·(Kp·e₁ + Ki·∫e₁ dt),
+ *  ΔFTP = s·PI(e₂) on its NSFR; rsc = rs + step2. */
 export function CompDeskBoard({ K, v }: { K: CompK; v: Vals }) {
   const y = 330, on = K.desk, yr = (1996.46 + K.stepYear).toFixed(1), sg = (x: number) => `${x >= 0 ? '+' : ''}${n(x)} pp`;
   return frame(1300, 1240, 'Competitor ALM Desk breadboard', <>
-    <text className="bk-row" x={30} y={50}>Solvency risk: PI on its Tier 1 → its mortgage rate u₁ᶜ</text>
-    {W([[20, y], [60, y]], 'in')}{port(20, 100, 'input e (left) = Tier 1 target − Tier 1', 'pin')}{port(20, 126, `= ${n(K.target, 1)}% − ${n(v.t1)}% = ${n(v.e)} pp`, 'pinv')}
+    <text className="bk-row" x={30} y={50}>Solvency risk: PI on its Tier 1 → its mortgage rate u₁ᶜ · liquidity risk: PI on its NSFR → its FTP</text>
+    {W([[20, y], [60, y]], 'in')}{port(20, 100, 'input e₁ (left) = Tier 1 target − Tier 1', 'pin')}{port(20, 126, `= ${n(K.target, 1)}% − ${n(v.t1)}% = ${n(v.e)} pp`, 'pinv')}
     {/* the feedback switch s (comp_desk): closed = closed loop; the loop acts from year 0 (u(t − T0)) */}
     <g key="sw"><line className="bb-part" x1={60} y1={y} x2={on ? 100 : 94} y2={on ? y : y - 24}/><circle className="bb-dot" cx={60} cy={y} r={5}/><circle className="bb-dot" cx={100} cy={y} r={5}/>
       <text className="bb-label" x={80} y={y - 34}>s</text></g>
     {W([[100, y], [130, y]], 'sw2')}{dot(130, y, 'j')}
-    {W([[130, y], [130, y - 90], [160, y - 90]], 'up')}{W([[130, y], [130, y + 110], [136, y + 110]], 'dn')}
-    {/* anti-windup: the integrator's input opens while u₁ᶜ sits on the floor and e < 0 (netlist B§bk_ic) */}
-    <g key="aw"><line className="bb-part" x1={136} y1={y + 110} x2={v.aw ? 160 : 156} y2={v.aw ? y + 110 : y + 92}/><circle className="bb-dot" cx={136} cy={y + 110} r={4}/><circle className="bb-dot" cx={160} cy={y + 110} r={4}/>
-      <text className="bb-label" x={148} y={y + 160}>g</text></g>
+    {W([[130, y], [130, y - 90], [160, y - 90]], 'up')}{W([[130, y], [130, y + 110], [160, y + 110]], 'dn')}
     <g transform="translate(40 -90)">{stage(120, y, res(120, y, 150, 'R_in', '1', 'pr'), res(330, y - 110, 100, 'R_f = Kp', n(K.Kp, 3), 'pf'), 'P')}</g>
     <g transform="translate(40 110)">{stage(120, y, res(120, y, 150, 'R = 1/Ki', n(K.Ki ? 1 / K.Ki : 0, 3), 'ir'), cap(330, y - 110, 100, 'C', '1', 'ic'), 'I')}</g>
     {W([[490, y - 90], [560, y - 90], [560, y - 24]], 'po')}{W([[490, y + 110], [560, y + 110], [560, y + 24]], 'io')}{sum(560, y, ['+', '+'], 's1')}
@@ -102,12 +100,14 @@ export function CompDeskBoard({ K, v }: { K: CompK; v: Vals }) {
     {gnd(660, 90, 'v0g')}{el(660, 170, 660, 90, 'voltage', 'r₀ − gap', `${n(K.rm0)}% − ${n(K.gap)} pp`, 'v0')}{W([[660, 170], [660, 270], [706, 270], [706, 312]], 'v0w')}
     {gnd(1010, 90, 'vsg')}{el(1010, 170, 1010, 90, 'voltage', `step₁ from ${yr}`, sg(K.rmStep), 'vs')}{W([[1010, 170], [1010, 250], [734, 250], [734, 312]], 'vsw')}
     {/* the 30-year move of the risk-free curve, read at the interbank port, from below */}
-    {W([[720, 480], [720, y + 24]], 'd30')}{port(730, 505, `Δr₃₀ ${n(v.d30)} pp: risk-free curve, 30 yr (interbank port)`, 'd30l')}
+    {W([[720, 560], [720, y + 24]], 'd30')}{port(712, 560, `Δr₃₀ ${n(v.d30)} pp (30-yr curve, interbank port)`, 'd30l', 'end')}
     {W([[744, y], [840, y]], 'mx')}
-    {/* precision max (ideal-diode OR): the rate never below the marginal funding cost + 0.2 pp */}
-    <rect className="bb-part" x={840} y={y - 44} width={130} height={88} rx={8} fill="#fffdf6"/><text className="bb-label" x={905} y={y - 8}>max</text><text className="bb-value" x={905} y={y + 22}>ideal-diode OR</text>
-    {W([[905, 440], [905, y + 44]], 'fl')}{port(905, 462, `floor: r_IB + 0.2 pp = ${n(v.floor)}%`, 'fll')}
-    {W([[970, y], [1280, y]], 'u1')}{port(1276, y - 16, `u₁ᶜ ${n(v.u1)}%`, 'u1l', 'end')}
+    {/* its Treasury's FTP loop (2 Dec 2026): PI on its NSFR, My Bank's rule with its own, 2.5x stronger gains; ΔFTP adds to u₁ᶜ */}
+    {W([[744, y], [881, y]], 'mx2')}{sum(905, y, ['+', '+'], 's5')}{W([[905, 420], [905, y + 24]], 'ftpw')}
+    <rect className="bb-part" x={820} y={420} width={170} height={110} rx={8} fill="#fffdf6"/><text className="bb-label" x={905} y={455}>PI · its FTP</text>
+    <text className="bb-value" x={905} y={485}>Kp {n(K.Kp_ftp ?? 0.125, 3)} · Ki {n(K.Ki_ftp ?? 0.125, 3)}</text><text className="bb-value" x={905} y={512}>ΔFTP {n(v.dftp)} pp</text>
+    {W([[750, 500], [820, 500]], 'e2w')}{port(750, 540, 'input e₂', 'e2l')}{port(750, 566, `${n(v.e2, 1)} pp`, 'e2v')}
+    {W([[929, y], [1280, y]], 'u1')}{port(1276, y - 16, `u₁ᶜ ${n(v.u1)}%`, 'u1l', 'end')}
     <text className="bk-row" x={30} y={600}>Its savings rate u₂ᶜ: My Bank's savings rate + its own step (no controller)</text>
     {W([[20, 650], [896, 650]], 's2in')}{port(24, 636, `u₂ My Bank ${n(v.myRs)}%`, 's2l')}{sum(920, 650, ['+', '+'], 's3')}
     {gnd(920, 780, 'v2g')}{el(920, 780, 920, 700, 'voltage', `step₂ from ${yr}`, sg(K.rsStep), 'v2')}{W([[920, 700], [920, 674]], 'v2w')}
@@ -120,10 +120,10 @@ export function CompDeskBoard({ K, v }: { K: CompK; v: Vals }) {
     {gnd(1150, 1010, 'v3g')}{el(1150, 1010, 1150, 950, 'voltage', `step₃ from ${yr}`, sg(K.rfStep ?? 0), 'v3')}{W([[1150, 950], [1150, 920], [1110, 920], [1110, 902]], 'v3w')}
     {W([[1124, 880], [1280, 880]], 'u3')}{port(1276, 866, `u₃ᶜ ${n(v.u3)}%`, 'u3l', 'end')}
     {port(30, 1060, `Switch s = ${on ? 1 : 0}: ${on ? 'closed loop (feedback on)' : 'open loop (feedback off)'}; the loop acts from year 0.`, 'n1')}
-    {port(30, 1092, 'r_IB = short risk-free rate + interbank premium. Switch g (anti-windup): open while u₁ᶜ is on the floor and e < 0.', 'n2')}
+    {port(30, 1092, 'Same two loops as My Bank’s desk, sharper: Tier 1 target 8% (My Bank 13.7%), gains 5x (spread) and 2.5x (FTP). e₂ = NSFR target − NSFR.', 'n2')}
     {port(30, 1124, 'Time in years (C = 1); each inverting stage is followed by a gain −1 stage (not drawn).', 'n3')}
-  </>, 'u₁ᶜ = max(r₀ − gap + Δr₃₀ + step₁ + s·(Kp·e + Ki·∫g·e dt), r_IB + 0.2 pp) · u₂ᶜ = u₂ + step₂ · u₃ᶜ = u₁ᶜ + c + Δr₁₀ − Δr₃₀ + step₃',
-    'Netlist: B§bk_rmc (u₁ᶜ), B§bk_rsc (u₂ᶜ), B§bk_rfc (u₃ᶜ), bank_netlist.py');
+  </>, 'u₁ᶜ = r₀ − gap + Δr₃₀ + ΔFTP + step₁ + s·(Kp·e₁ + Ki·∫e₁ dt) · u₂ᶜ = u₂ + step₂ · u₃ᶜ = u₁ᶜ + c + Δr₁₀ − Δr₃₀ + step₃',
+    'Netlist: B§bk_rmc (u₁ᶜ), B§bk_ftpc (FTP), B§bk_rsc (u₂ᶜ), B§bk_rfc (u₃ᶜ), bank_netlist.py');
 }
 
 /** Competitor's Operations: its three stocks as capacitors charged by their behavioural current sources (bank_netlist.desk). */

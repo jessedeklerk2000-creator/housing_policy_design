@@ -884,7 +884,7 @@ button.bus-ceo { cursor:pointer; font-family:inherit; } button.bus-ceo:hover { b
 .bus-canvas.tour-2 .bus-diagram .stmt-val:not(.plotted) { animation:stmtPulse 1.4s ease-in-out 4; }  /* step 2 only, four pulses (30 Nov 2026) */
 /* during the tour the CEO's + pulses (30 Nov 2026: guide people to open the CEO) */
 @keyframes ceoPulse { 0%, 100% { box-shadow:0 0 0 0 rgba(91,63,143,0); } 50% { box-shadow:0 0 0 5px rgba(91,63,143,.35); } }
-.bus-canvas.touring .bus-ceo-block:not(.open) > .block-head .toggle { animation:ceoPulse 1.3s ease-in-out infinite; background:#efe9f8; border-color:#5b3f8f; }
+/* the pulsing CEO + is gone (Jesse, 3 Dec 2026: no flicker in any step) */
 /* the tour points at the CEO rows to use (30 Nov 2026) */
 @keyframes rowPulse { 0%, 100% { background:transparent; } 50% { background:#efe9f8; } }
 .bus-canvas.touring .ceo-panel .tour-focus { animation:rowPulse 1.4s ease-in-out infinite; border-radius:6px; outline:1.5px dashed #8f7cc0; outline-offset:1px; }
@@ -899,3 +899,35 @@ button.bus-ceo { cursor:pointer; font-family:inherit; } button.bus-ceo:hover { b
 .bank-welcome h2 { margin:4px 0 10px; font-size:21px; } .bank-welcome p { margin:0 0 12px; line-height:1.5; }
 .bank-welcome .welcome-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
 .bank-tour .tour-action { white-space:nowrap; border-color:#3f9a1f; color:#2c6e15; font-weight:600; }
+
+/* Portfolio lab (30 Nov 2026) */
+.lab-slider { display:block; margin:10px 0; font-size:13px; } .lab-slider input { display:block; width:100%; margin-top:4px; } .lab-slider small { color:var(--muted); }
+
+.lab-sub { margin:18px 0 4px; font-size:1.05rem; display:flex; align-items:center; gap:8px; }
+.lab-table { width:100%; border-collapse:collapse; font-size:.85rem; font-variant-numeric:tabular-nums; }
+.lab-table caption { text-align:left; font-weight:600; padding:4px 0 6px; }
+.lab-table th, .lab-table td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:right; }
+.lab-table th:first-child, .lab-table td:first-child { text-align:left; }
+
+.bus-port-body { overflow:auto; }
+.port-body svg { display:block; }
+.port-table td:last-child { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.port-panel .lab-grid { grid-template-columns:1fr; }
+.port-panel h3 { margin:2px 0 4px; }
+.port-table td:first-child { text-align:left; }
+.port-table { width:100%; font-size:13px; }
+
+
+.ceo-build { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.ceo-build small { line-height:1.2; }
+
+.bus-mux { font:600 10px Inter, system-ui, sans-serif; fill:#2b2b33; letter-spacing:.04em; }
+.bus-pick-sec { margin:10px 0 2px; padding-top:6px; border-top:1px solid var(--line); font-weight:700; font-size:13px; }
+
+/* lines behind an opened statement line (3 Dec 2026): a soft, static halo; the origin list under the formula */
+.bus-halo { opacity:.25; pointer-events:none; }
+.stmt-origin { margin:4px 0 2px; padding:4px 6px; border-left:3px solid #f0a020; background:#fff8ea; font-size:11px; line-height:1.35; }
+.stmt-origin span { display:block; }
+/* tags on statement lines an opened metric is built from (3 Dec 2026) */
+.stmt-tag { display:inline-block; margin-left:5px; padding:0 5px; border-radius:8px; font-size:9.5px; font-style:normal; font-weight:600; line-height:15px; color:#fff; background:#7a6a9a; vertical-align:1px; }
+.stmt-tag.tag-tier1 { background:#c2701a; } .stmt-tag.tag-nsfr { background:#2b6599; }

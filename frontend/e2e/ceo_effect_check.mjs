@@ -10,7 +10,8 @@ await page.getByRole('button', { name: 'Expand Competitor bank' }).click(); awai
 await page.getByRole('button', { name: 'Expand CEO' }).last().click(); await page.waitForTimeout(800);
 const res = { before: await page.locator('.ceo-effect').count() };
 for (let i = 0; i < 2; i++) { await page.locator('.ceo-panel').last().getByRole('button', { name: 'Mortgage rate higher' }).click(); await page.waitForTimeout(300); }
-await page.waitForTimeout(12000);
+await page.getByRole('button', { name: 'Build', exact: true }).first().click();  // CEO choices are staged until Build (2 Dec 2026)
+await page.waitForSelector('.ceo-effect .lab-card', { timeout: 90000 }).catch(() => {});
 res.after = await page.locator('.ceo-effect').count();
 res.cards = await page.locator('.ceo-effect .lab-card').count();
 res.story = (await page.locator('.ceo-effect .lab-story').innerText().catch(() => '')).slice(0, 400);

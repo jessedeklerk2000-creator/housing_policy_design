@@ -28,6 +28,42 @@ THRESHOLDS = [
 MIN = {t["id"]: t["value"] for t in THRESHOLDS if t["value"] is not None}
 
 
+N_VINT = 10   # vintages of the mortgage portfolio (one per year of a 10-year fixed-rate period)
+DEMO = "Demo values (Claude's choice, not sourced)"
+
+
+def prepay_hazard(c, r, b: dict, theta, uw=0.0, free=None):
+    """Prepayment rate (1/yr) of a vintage with coupon c when new loans cost r. The netlist rows use the same formula:
+    free allowance used + movers who do not port + the rate incentive, capped at the penalty-free allowance (pre_allow)
+    and halved for the share of loans under water uw (constrained households; see BANK_DEFAULTS)."""
+    x = (np.asarray(c) - np.asarray(r) - b["pre_theta"]) / b["pre_w"]
+    f = b["pre_free"] if free is None else np.asarray(free)   # the part from savings (I(Bk_psav) in the netlist)
+    inc = np.minimum(np.maximum(b.get("pre_allow", 1.0) - f, 0), b["pre_beta"] * b["pre_w"] * np.logaddexp(0, x))
+    return f + theta * (1 - b["pre_port"]) + (1 - b.get("pre_con", 0.0) * np.asarray(uw)) * inc
+
+
+def ev_vintages(B, c, r, theta, b: dict, dr: float = 0.0, option: bool = True, uw=0.0, free=None):
+    """Economic value of the vintages = the Laplace transform of their cash flows at s = r (flat rate, continuous time).
+    Vintage i (B_i, coupon c_i, tau_i years to reset) pays (c_i + k_i) B_i e^(-k_i t) until tau_i and the rest at par then:
+        EV_i(s) = B_i [ (c_i + k_i) / (s + k_i) (1 - e^(-(s + k_i) tau_i)) + e^(-(s + k_i) tau_i) ],  s = r + dr.
+    The shift dr moves the discount rate and the new-loan rate together; with option=False prepayment does not react."""
+    tau = (N_VINT - np.arange(N_VINT) - 0.5) * b["T_fix"] / N_VINT
+    rr = r + dr
+    k = 1 / b["T_amort"] + prepay_hazard(c, rr if option else r, b, theta, uw, free)
+    x = np.exp(-(rr + k) * tau)
+    return np.sum(B * ((c + k) / (rr + k) * (1 - x) + x), axis=-1)
+
+
+def ev_risk(B, c, r, theta, b: dict, h: float = 5e-4, uw=0.0, free=None):
+    """EV, effective duration and convexity (with the prepayment option), and the convexity without it (years, years^2)."""
+    out = []
+    for opt in (True, False):
+        e0, ep, em = (ev_vintages(B, c, r, theta, b, d, opt, uw, free) for d in (0.0, h, -h))
+        out.append((e0, -(ep - em) / (2 * h * e0), (ep + em - 2 * e0) / (h * h * e0)))
+    (ev, dur, cvx), (_, _, cvx_fixed) = out
+    return ev, dur, cvx, cvx_fixed
+
+
 def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.ndarray, valid: np.ndarray) -> dict:
     """Statements on the output grid. tr: raw traces, b: parameters, e: equilibrium values."""
     T = lambda k: np.interp(grid_years, sim_years, np.nan_to_num(np.asarray(tr[k], dtype=float)))
@@ -66,7 +102,9 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
 
     # Income statement (per year)
     py = "model units / year"
-    acc("ii_mortgages", "Interest on mortgages", "loan rate × mortgages", rm * M, ["mortgages"], py, NETLIST)
+    rmb = T("I(Bk_rmb)") if "I(Bk_rmb)" in tr else rm
+    fixed = b.get("fixed_book", 0) > 0
+    acc("ii_mortgages", "Interest on mortgages", "average coupon of the book × mortgages" if fixed else "loan rate × mortgages", rmb * M, ["mortgages"] + (["coupon"] if fixed else []), py, NETLIST)
     acc("ii_firms", "Interest on loans to firms", "firm-loan rate × loans to firms", (T("I(Bk_rf)") if "I(Bk_rf)" in tr else rm) * Lf, ["firm_loans"], py, "firm-loan rate priced at the 10-year point")
     acc("ii_reserves", "Interest on reserves", "market rate × reserves", rmk * v["reserves"], ["reserves"], py)
     acc("interest_income", "Interest income", "sum of the above", v["ii_mortgages"] + v["ii_firms"] + v["ii_reserves"], ["ii_mortgages", "ii_firms", "ii_reserves"], py)
@@ -76,8 +114,10 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     acc("interest_expense", "Interest expense", "sum of the above", v["ie_savings"] + v["ie_interbank"] + v["ie_cb"], ["ie_savings", "ie_interbank", "ie_cb"], py)
     acc("nii", "Net interest income", "interest income − interest expense", v["interest_income"] - v["interest_expense"], ["interest_income", "interest_expense"], py, NETLIST)
     acc("imp_mortgages", "Impairments on mortgages", "loss rate × underwater share × mortgages", b["loss_uw"] * uw * M, ["mortgages"], py)
-    # No firm-loan losses since 26 Nov 2026: the crisis starts at the other banks, not at the firms.
-    acc("impairments", "Impairments", "sum of the above", v["imp_mortgages"], ["imp_mortgages"], py)
+    # crisis credit losses on all loans (3 Dec 2026, sourced; see loss_crisis in bank_netlist.BANK_DEFAULTS)
+    acc("imp_crisis", "Credit losses in the crisis", "27 bp × crisis intensity × (mortgages + loans to firms)", (b.get("loss_crisis", 0) if (b.get("funding_cut", 0) > 0 or b.get("premium_pp", 0) > 0) else 0.0) * shape * (M + Lf), ["mortgages", "firm_loans"], py,
+        note="Bad-debt costs of a large Dutch bank: 48 bp of lending in 2009 against a long-term average of 21 bp (2009 annual results).")
+    acc("impairments", "Impairments", "sum of the above", v["imp_mortgages"] + v["imp_crisis"], ["imp_mortgages", "imp_crisis"], py)
     acc("net_profit", "Net profit", "net interest income − impairments", v["nii"] - v["impairments"], ["nii", "impairments"], py)
     acc("dividend", "Dividend", "payout in proportion to equity (equity at rest at the start)", e["pay0"] * E / b["E0"], ["equity"], py)
     acc("retained", "Retained profit", "net profit − dividend", v["net_profit"] - v["dividend"], ["net_profit", "dividend"], py)
@@ -103,6 +143,13 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     acc("rsf", "Required stable funding", "65% × mortgages + 50% × loans to firms + 0% × reserves", b["rsf_m"] * M + b["rsf_f"] * Lf, ["mortgages", "firm_loans"], source=BASEL_NSF + " 30.25, 30.29, 30.30")
     acc("nsfr", "Net stable funding ratio", "available ÷ required stable funding", 100 * v["asf"] / v["rsf"], ["asf", "rsf"], pct, "Basel minimum 100%")
     acc("ltd", "Loan-to-deposit ratio", "(mortgages + loans to firms) ÷ (savings + current accounts)", 100 * (M + Lf) / (Dep + v["current_accounts"]), ["mortgages", "firm_loans", "savings", "current_accounts"], pct, NETLIST)
+    # the home value the bank reads for the LTV and the mortgage risk weight (Jesse, 2 Dec 2026: a house-price plot in the tour)
+    rf_ = T("I(Bk_rf)") if "I(Bk_rf)" in tr else rm
+    # its client rates, the ALM desk's outputs (3 Dec 2026: to compare with the competitor's in one plot)
+    acc("rate", "Mortgage rate", "ALM desk: FTP (30-yr point) + spread/2 + CEO step", 100 * rm, unit="%")
+    acc("frate", "Firm-loan rate", "ALM desk: FTP (10-yr point) + spread/2 + CEO step", 100 * rf_, unit="%")
+    acc("srate", "Savings rate", "ALM desk: FTP − spread/2 + CEO step", 100 * rs, unit="%")
+    acc("house_price", "House price index", "home value ÷ value at the start × 100 (housing market)", 100 * T("I(Bk_p)"), [], "index", NETLIST + ": house price (B§bk_P)")
     acc("leverage", "Leverage ratio", "equity ÷ total assets", 100 * E / v["assets"], ["equity", "assets"], pct, "Basel LEV20.7: minimum 3%",
         note="On-balance-sheet exposure only (no derivatives or off-balance items in the model).")
     # LCR, simplified (feedback round 2 B1): Menkveld (2025) eq. 3-2 is HQLA / net cash outflow over 30 days; his p. 36 gives
@@ -157,6 +204,39 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
         if T_ in tr:
             acc("rfr_" + k, f"Risk-free rate, {k} years", "set by the financial sector", 100 * T(T_), unit=pct, source="ECB AAA curve (level, see the yield curve)")
 
+
+    # Mortgage portfolio (30 Nov 2026, the ALM department's note on prepayment): vintages by remaining fixed-rate period,
+    # prepayment, and the economic value as the Laplace transform of the book's cash flows at s = the new-loan rate.
+    if "I(Bk_b1)" in tr:
+        Bv = np.stack([T(f"I(Bk_b{i})") for i in range(1, N_VINT + 1)], axis=-1)
+        cv = np.stack([T(f"I(Bk_cp{i})") for i in range(1, N_VINT + 1)], axis=-1)
+        rn, th = T("I(Bk_rnew)"), T("I(Bk_theta)")
+        ev, dur, cvx, cvx_fixed = ev_risk(Bv, cv, rn[:, None] * 0 + rn[:, None], th[:, None], b, uw=T("I(Bk_uw)")[:, None], free=(T("I(Bk_psav)") if "I(Bk_psav)" in tr else 0 * rn + b["pre_free"])[:, None])
+        ev, dur, cvx, cvx_fixed = (np.asarray(x).reshape(-1) for x in (ev, dur, cvx, cvx_fixed))
+        note = (f"Prepayment per vintage = {100 * b['pre_free']:.0f}% a year of the penalty-free allowance + movers × {100 * (1 - b['pre_port']):.0f}% who do not port the loan "
+                f"+ {b['pre_beta']:g} × (coupon − new-loan rate − {100 * b['pre_theta']:.1f} pp), smoothed, at most the penalty-free allowance ({100 * b.get('pre_allow', 1):.0f}% a year, Charlier & van Bussel 2003; "
+                f"above it the penalty takes the gain away, AFM) and {100 * b.get('pre_con', 0):.0f}% less for loans under water (Archer, Ling & McGill 1996). Prepaid money is lent again at today's rate.")
+        acc("coupon", "Average coupon of the book", "Σ coupon money ÷ Σ balance over the vintages", 100 * T("I(Bk_cpn)"), unit=pct, source=NETLIST + ": mortgage portfolio",
+            note="Each vintage keeps the rate it was lent at until its fixed-rate period ends (10 years).")
+        acc("new_rate", "Rate for new mortgages", "share-weighted rate of both banks", 100 * rn, unit=pct)
+        acc("prepay_refi", "Prepayments: refinancing", "Σ refinancing rate × balance over the vintages", T("I(Bk_refi)"), ["mortgages"], py, DEMO, note=note)
+        acc("prepay_move", "Prepayments: movers who do not port", "moving rate (housing model) × share not ported × book", th * (1 - b["pre_port"]) * M, ["mortgages"], py, DEMO,
+            note="The moving rate comes from the housing model (lower when homes are under water): the link with the housing market.")
+        psav = T("I(Bk_psav)") if "I(Bk_psav)" in tr else 0 * M + b["pre_free"]
+        acc("prepay_sav", "Prepayments: from savings", "penalty-free part from savings × book", psav * M, ["mortgages", "savings"], py, DEMO,
+            note="Grows with the households' savings and with the gap between the mortgage coupon and the savings rate (Groot & Lejour 2018); at most the penalty-free allowance. The money leaves the deposits.")
+        acc("prepay_total", "Prepayments (all)", "from savings + refinancing + movers who do not port", v["prepay_sav"] + v["prepay_refi"] + v["prepay_move"], ["prepay_sav", "prepay_refi", "prepay_move"], py, DEMO)
+        acc("prepay_carry", "Prepayments × coupon gap (carry)", "− Σ prepaid a year (savings, refinancing, movers) × (old coupon − today's rate)", T("I(Bk_carry)"), ["prepay_total"], "model units / year²", DEMO,
+            note="How fast prepayments lower the yearly income: each unit prepaid and lent again at today's rate earns (old coupon − today's rate) less a year from then on, "
+                 "e.g. €100m at 4% repaid and lent again at 2.5% loses €1.5m a year (first-order carry).")
+        acc("ev", "Economic value of the book", "Σ_i EV_i(s) at s = new-loan rate: the Laplace transform of each vintage's cash flows", ev, ["mortgages", "coupon", "new_rate"], source=DEMO,
+            note="Cash flows until each vintage's rate reset (interest + repayments + prepayments), the rest at par at the reset. Flat curve, continuous discounting.")
+        acc("ev_gain", "Economic value − book", "EV − mortgages: what the fixed coupons are worth above or below par", ev - M, ["ev", "mortgages"], source=DEMO)
+        acc("duration", "Effective duration", "−(1/EV) dEV/ds, with prepayment reacting to the rate", dur, ["ev"], "years", DEMO,
+            note="The first moment of the discounted cash flows (−L′/L).")
+        acc("convexity", "Effective convexity", "(1/EV) d²EV/ds², with prepayment reacting to the rate", cvx, ["ev"], "years²", DEMO,
+            note="Negative when rates fall below the coupons: prepayments rise just when the high coupons are worth most.")
+        acc("convexity_fixed", "Convexity without the prepayment option", "(1/EV) d²EV/ds², prepayment held at today's level", cvx_fixed, ["ev"], "years²", DEMO)
     groups = [
         dict(id="balance", label="Balance sheet", sections=[
             dict(label="Assets", side="debit", accounts=["reserves", "mortgages", "firm_loans", "assets"]),
@@ -177,8 +257,15 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
         dict(id="ratios", label="Metrics", sections=[
             dict(label="Solvency (ALM Desk channel 1)", accounts=["rw_mortgages", "rwa", "tier1", "leverage"]),
             dict(label="Liquidity (ALM Desk channel 2)", accounts=["asf", "rsf", "nsfr", "ltd", "lcr"]),
-            dict(label="Profitability", accounts=["roe", "nim", "margin10"])]),
+            dict(label="Profitability", accounts=["roe", "nim", "margin10"]),
+            dict(label="Client rates (ALM desk outputs)", accounts=["rate", "frate", "srate"]),
+            dict(label="Housing market (read for the LTV)", accounts=["house_price"])]),
     ]
+    if "ev" in v:
+        groups.append(dict(id="portfolio", label="Mortgage portfolio", sections=[
+            dict(label="Rates", accounts=["coupon", "new_rate"]),
+            dict(label="Prepayments", accounts=["prepay_total", "prepay_sav", "prepay_refi", "prepay_move", "prepay_carry"]),
+            dict(label="Interest-rate risk (economic value)", accounts=["ev", "ev_gain", "duration", "convexity", "convexity_fixed"])]))
     values = {k: [round(float(x), 4) if keep else None for x, keep in zip(a, valid)] for k, a in v.items()}
     return dict(version="bank-ledger-1", groups=groups, accounts=defs, values=values, thresholds=THRESHOLDS,
                 links=[["income", "balance", "Retained profit → equity"], ["balance", "ratios", "Balance-sheet items"], ["income", "ratios", "Net profit"],
@@ -216,7 +303,20 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     acc("equity", "Equity", "opening equity + retained profit", E)
     acc("liab_equity", "Total liabilities and equity", "total liabilities + equity", v["liabilities"] + E, ["liabilities", "equity"])
     acc("balance_check", "Balance check", "total assets − total liabilities and equity", v["assets"] - v["liab_equity"], ["assets", "liab_equity"])
-    acc("ii_mortgages", "Interest on mortgages", "its mortgage rate × mortgages", rmc * Mc, ["mortgages"], py)
+    rmbc = T("I(Bk_rmbc)") if "I(Bk_rmbc)" in tr else rmc   # its book's average coupon (its own ladder, 2 Dec 2026)
+    acc("ii_mortgages", "Interest on mortgages", "average coupon of its book × mortgages", rmbc * Mc, ["mortgages", "coupon"], py)
+    acc("coupon", "Average coupon of its book", "Σ coupon money ÷ Σ balance over its vintages", 100 * rmbc, unit=pct,
+        note="Its own ladder of 10 vintages: each keeps its rate until the reset; customers can switch bank only at the reset.")
+    if "I(Bk_refic)" in tr:
+        th, sc = T("I(Bk_theta)"), T("I(Bk_sce)") if "I(Bk_sce)" in tr else T("I(Bk_sc)")
+        a_ = N_VINT / b["T_fix"]
+        acc("prepay_refi", "Prepayments: refinancing", "Σ refinancing rate × balance over its vintages", T("I(Bk_refic)"), ["mortgages"], py, DEMO)
+        acc("prepay_move", "Prepayments: movers who do not port", "moving rate × share not ported × its book", th * (1 - b["pre_port"]) * Mc, ["mortgages"], py, DEMO)
+        psav = T("I(Bk_psav)") if "I(Bk_psav)" in tr else 0 * Mc + b["pre_free"]
+        acc("prepay_sav", "Prepayments: from savings", "penalty-free part from savings × its book", psav * Mc, ["mortgages"], py, DEMO)
+        acc("prepay_total", "Prepayments (all)", "from savings + refinancing + movers who do not port", v["prepay_sav"] + v["prepay_refi"] + v["prepay_move"], ["prepay_sav", "prepay_refi", "prepay_move"], py, DEMO)
+        acc("switch_in", "Switching in at the reset", "s × My Bank's resetting vintage − (1 − s) × its own; s = loyal at start shares + the rest by the rate gap", a_ * (sc * T(f"I(Bk_b{N_VINT})") - (1 - sc) * T(f"I(Bk_bc{N_VINT})")), ["mortgages"], py,
+            note="Customers choose a bank only when their fixed rate ends; inside the fixed period the penalty takes away the gain of leaving.")
     acc("ii_reserves", "Interest on reserves", "market rate × reserves", rmk * v["reserves"], ["reserves"], py)
     acc("ii_firms", "Interest on loans to firms", "its firm-loan rate (10-year point) × loans to firms", rfc * Lfc, ["firm_loans"], py)
     acc("interest_income", "Interest income", "sum of the above", v["ii_mortgages"] + v["ii_firms"] + v["ii_reserves"], ["ii_mortgages", "ii_firms", "ii_reserves"], py)
@@ -225,7 +325,8 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     acc("ie_cb", "Interest to the central bank", "(market rate + 1 pp) × central-bank borrowing", (rmk + gap) * v["cb_borrowing"], ["cb_borrowing"], py)
     acc("interest_expense", "Interest expense", "sum of the above", v["ie_savings"] + v["ie_interbank"] + v["ie_cb"], ["ie_savings", "ie_interbank", "ie_cb"], py)
     acc("nii", "Net interest income", "interest income − interest expense", v["interest_income"] - v["interest_expense"], ["interest_income", "interest_expense"], py)
-    acc("impairments", "Impairments on mortgages", "loss rate × underwater share × mortgages", b["loss_uw"] * uw * Mc, ["mortgages"], py)
+    shape_c = T("I(Bk_shape)")
+    acc("impairments", "Impairments", "underwater losses on mortgages + 27 bp × crisis intensity × its loans", b["loss_uw"] * uw * Mc + (b.get("loss_crisis", 0) if (b.get("funding_cut", 0) > 0 or b.get("premium_pp", 0) > 0) else 0.0) * shape_c * (Mc + Lfc), ["mortgages"], py)
     acc("net_profit", "Net profit", "net interest income − impairments", v["nii"] - v["impairments"], ["nii", "impairments"], py)
     acc("dividend", "Dividend", "the same payout per unit of equity as My Bank (at rest: its own start profit)", e.get("payc", e["pay0"]) * E / b["E0"], ["equity"], py)
     acc("retained", "Retained profit", "net profit − dividend", v["net_profit"] - v["dividend"], ["net_profit", "dividend"], py)
@@ -235,7 +336,7 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     acc("ltd", "Loan-to-deposit ratio", "(mortgages + loans to firms) ÷ savings", 100 * (Mc + Lfc) / np.maximum(Dep, 1e-9), ["mortgages", "firm_loans", "savings"], pct, NETLIST)
     acc("leverage", "Leverage ratio", "equity ÷ total assets", 100 * E / np.maximum(v["assets"], 1e-9), ["equity", "assets"], pct, "Basel LEV20.7")
     acc("share", "Market share of mortgages", "its book ÷ the market's", 100 * T("I(Bk_sharec)"), ["mortgages"], pct)
-    acc("rate", "Its mortgage rate", "its own ALM desk (Tier 1 target), never below funding cost + 0.2 pp", 100 * rmc, unit=pct)
+    acc("rate", "Its mortgage rate", "its own ALM desk: Tier 1 → spread, NSFR → FTP (sharper targets, stronger gains)", 100 * rmc, unit=pct)
     acc("frate", "Its firm-loan rate", "u1c - 0.49 pp + (10-yr move - 30-yr move) + its step: the 10-year point", 100 * rfc, unit=pct)
     acc("fshare", "Its share of new firm loans", "by the firm-loan rate gap (logit)", 100 * T("I(Bk_sf)") if "I(Bk_sf)" in tr else 0 * Mc, unit=pct)
     acc("srate", "Its savings rate", "My Bank's savings rate + its CEO's step", 100 * rs, unit=pct)
@@ -275,12 +376,14 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
         dict(id="ratios", label="Metrics", sections=[
             dict(label="Solvency", accounts=["rwa", "tier1", "leverage"]),
             dict(label="Liquidity", accounts=["nsfr", "ltd"]),
-            dict(label="Market", accounts=["share", "fshare", "rate", "frate", "srate"])]),
+            dict(label="Market", accounts=["share", "fshare", "rate", "coupon", "frate", "srate"])]),
         dict(id="cashflow", label="Cash flow statement", sections=[
             dict(label="Operating activities", accounts=["cf_profit", "cf_mortgages", "cf_firm_loans", "cf_savings", "cf_interbank", "cf_operating"]),
             dict(label="Financing activities", accounts=["cf_cb", "cf_dividend", "cf_financing"]),
             dict(label="Net", accounts=["cf_net"])]),
     ]
+    if "prepay_refi" in v:
+        groups.append(dict(id="portfolio", label="Mortgage portfolio", sections=[dict(label="Prepayments and switching", accounts=["prepay_total", "prepay_sav", "prepay_refi", "prepay_move", "switch_in"])]))
     values = {k: [round(float(x), 4) if keep else None for x, keep in zip(a, valid)] for k, a in v.items()}
     return dict(version="bank-ledger-comp-1", groups=groups, accounts=defs, values=values, links=[], thresholds=THRESHOLDS,
                 basis="The competitor's statements, from its stocks and flows in the same run.")

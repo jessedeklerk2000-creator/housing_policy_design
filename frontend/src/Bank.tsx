@@ -15,6 +15,7 @@ import { DeskBoard } from './BankBoards';
 import { BankStatements } from './BankStatements';
 import { BankBusView } from './BankBusView';
 import { SotLab, type LabRun } from './SotLab';
+import { PortfolioLab, CoupledView, useCoupled } from './PortfolioLab';
 import { ResponseView, type Run } from './ResponseCharts';
 import { BANK_TOUR } from './BankTour';
 import type { Design } from './Analysis';
@@ -31,11 +32,12 @@ interface BankRun {
 }
 
 // Defaults = bank_netlist.BANK_DEFAULTS (demo choices). Ranges = bank_netlist.RANGES.
-const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 1, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 1 };
+const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 1, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2 };
 type Params = typeof DEF;
 type Key = keyof Params;
-const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 1] };
-const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => Math.abs(p[k] - DEF[k]) > 1e-9).map(k => [k, p[k]]));
+const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], Kp_ftp_c: [0, 1], Ki_ftp_c: [0, 1], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 2] };
+// income_hist is always sent: the backend's own default is 0 (flat income), so a default-valued 1 or 2 never reached it (2 Dec 2026)
+const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => k === 'income_hist' || Math.abs(p[k] - DEF[k]) > 1e-9).map(k => [k, p[k]]));
 const YEAR0 = 1996.46;  // calendar year of run year 0 (scenario.YEAR_AT_RAW_ZERO)
 
 type Compare = 'none' | 'off' | 'blind';
@@ -57,8 +59,8 @@ function useRun(p: Params, alm: boolean, fb: boolean, cmp: Compare) {
   const turn = useRef(0);
   useEffect(() => {
     const mine = ++turn.current, o = overrides(p);
+    setBusy(true);  // at once: Play stays disabled from Build until the new run is in (Jesse, 2 Dec 2026)
     const t = window.setTimeout(() => {
-      setBusy(true);
       const c = COMPARE[cmp], same = cmp === 'none' || (c.alm_on === alm && c.housing_feedback === fb);
       const ceoOn = CEO_KEYS.some(k => Math.abs(p[k]) > 1e-9), ob = overrides({ ...p, ...Object.fromEntries(CEO_KEYS.map(k => [k, 0])) } as Params);
       Promise.all([api<BankRun>('/bank/simulate', { overrides: o, alm_on: alm, housing_feedback: fb, full: true }),
@@ -146,7 +148,7 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
     case 'covid': return <><p className="eyebrow">Disturbance d</p><h3>Covid shock</h3>
       <p className="muted small">The housing netlist's own Covid shock at the firms, as in the main model (2020.5, fading over about 8 years).</p>
       <Knob label="Size of the Covid shock" hint="× 1 as in the main model; 0 switches it off." value={p.covid_scale} k="covid_scale" step={0.1} format={x => `× ${f(x, 1)}`} set={set}/>
-      <Knob label="Income path" hint="1: CBS historical income (house prices follow CBS better: correlation 0.66 against 0.29). 0: stable, no growth (the economy at rest; used by the SOT)." value={p.income_hist} k="income_hist" step={1} format={x => x >= 0.5 ? 'historical' : 'stable'} set={set}/></>;
+      <Knob label="Income path" hint="2: stable growth at the historical average, 1.53% a year (default with the historical shocks). 1: CBS historical income (house prices follow CBS better: correlation 0.66 against 0.29). 0: flat, no growth (the economy at rest; used by the SOT)." value={p.income_hist} k="income_hist" step={1} format={x => x >= 1.5 ? 'stable 1.53%/yr' : x >= 0.5 ? 'historical' : 'flat'} set={set}/></>;
     case 'gov': return <><p className="eyebrow">Disturbance d</p><h3>Government</h3>
       <p className="muted small">Here the government does not control: its owner-occupied subsidy is a change the desk has to live with. The historical path of the main model, plus an optional step.</p>
       <Knob label="Historical subsidy" hint="The owner-occupied subsidy path of the main model; 0 switches it off." value={p.hist_subsidy} k="hist_subsidy" step={0.5} format={x => `× ${f(x, 1)}`} set={set}/>
@@ -217,6 +219,12 @@ function patchMap(m: MapData): MapData {
   const flows = m.flows.map(fl => ({ ...fl, chain: fl.chain.map(ren) })).map(fl => fl.id === 'owner_subsidy' ? { ...fl, label: 'Mortgage rate', short: 'u₁ Mortgage rate', signal: 'I(Bk_rm)', description: 'Client rate set by the ALM Desk: FTP + spread/2. Enters the bank at the mortgage-rate source, which drives the mortgage interest.' }
     : fl.id === 'rental_subsidy' ? { ...fl, label: 'Savings rate', short: 'u₂ Savings rate', signal: 'I(Bk_rs)', description: 'Client rate set by the ALM Desk: FTP − spread/2. Enters the bank at B2, the savings interest.' } : fl);
   const elements = [...m.elements.map(e => RENAME[e.name] && e.agent === 'bank' ? { ...e, name: RENAME[e.name].name, type: RENAME[e.name].type ?? e.type, role: RENAME[e.name].role, trace: RENAME[e.name].trace ?? e.trace } : e), ...BANK_PARTS];
+  // prepayments (Jesse, 2 Dec 2026): the third channel on the mortgage bus, households → banks; from the banks' statements
+  // (no netlist current of its own: the housing model's book flow is net of it), ports between the mortgage pair
+  flows.push({ ...m.flows.find(f => f.id === 'mortgages')!, id: 'prepayments', label: 'Prepayments', short: 'Prepayments', source: 'investors', target: 'bank', signal: 'Ledger:prepay_total', chain: [],
+    description: 'Principal paid back before it is due: from savings (penalty-free part), refinancing (rate incentive, up to the allowance) and movers who do not port their loan.' });
+  const addPort = (l: MapData['layouts'][string], p: number[], q: number[]) => ({ ...l, ports: { ...l.ports, prepayments: p }, returns: { ...l.returns, prepayments: q } });
+  m = { ...m, layouts: { ...m.layouts, investors: addPort(m.layouts.investors, [1200, 200], [1200, 224]), bank: addPort(m.layouts.bank, [0, 320], [0, 344]) } };
   const bank = m.layouts.bank;
   const layouts = { ...m.layouts, bank: { ...bank, wires: [...bank.wires, ...BANK_WIRES], grounds: [...bank.grounds, [930, 190], [930, 350], [930, 530]],
     // the desk's two rates enter the bank from the top and run to their sources
@@ -233,7 +241,7 @@ export function BankMode() {
   const [p, setP] = useState<Params>(DEF);
   const [alm, setAlm] = useState(true), [fb, setFb] = useState(true), [cmp, setCmp] = useState<Compare>('off');
   const [scen, setScen] = useState(false), [side, setSide] = useState(false), [busSlot, setBusSlot] = useState<HTMLElement | null>(null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null), [lab, setLab] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null), [lab, setLab] = useState(false), [plab, setPlab] = useState(false);
   // welcome pop-up on every visit (Jesse, 30 Nov 2026), as the government mode's; ?welcome=0 skips it (the browser checks)
   const [welcome, setWelcome] = useState(() => new URLSearchParams(location.search).get('welcome') !== '0');
   useEffect(() => { setSlot(document.getElementById('bank-top-slot'));
@@ -256,11 +264,23 @@ export function BankMode() {
   // competitor (its own, more aggressive desk); 3 the Supervisory Outlier Test (no Covid, no crisis; a rate shock).
   const [story, setStoryRaw] = useState(0), [labCap, setLabCap] = useState('');
   // the guided tour (30 Nov 2026, replaces the three story buttons): step k sets its scenario; 0 leaves the tour (scenario stays)
-  const setStory = useCallback((k: number) => { setStoryRaw(k); if (k < 1 || k > BANK_TOUR.length) return;
+  const setStory = useCallback((k: number) => { setStoryRaw(k); setDraft({ p: {} }); if (k < 1 || k > BANK_TOUR.length) return;
     const t = BANK_TOUR[k - 1]; setP({ ...DEF, ...t.params } as Params); setAlm(t.alm ?? true); }, []);
   const toCanvas = useCallback((r: LabRun) => { setP({ ...DEF, ...r.overrides } as Params); setAlm(r.alm); setLabCap(r.caption); setStoryRaw(99); setLab(false); }, []);
-  const ctl = useMemo(() => ({ p: p as unknown as Record<string, number>, set: (k: string, v: number) => set(k as Key, v), alm, setAlm, def: DEF as unknown as Record<string, number> }), [p, alm]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // CEO choices are staged (Jesse, 2 Dec 2026): they run only when Build is pressed, and Play waits for that run
+  const [draft, setDraft] = useState<{ p: Partial<Params>; alm?: boolean }>({ p: {} });
+  const pending = Object.keys(draft.p).length > 0 || draft.alm !== undefined;
+  const draftRef = useRef(draft); draftRef.current = draft;
+  const build = useCallback(() => { const d = draftRef.current; (Object.entries(d.p) as [Key, number][]).forEach(([k, v]) => set(k, v)); if (d.alm !== undefined) setAlm(d.alm); setDraft({ p: {} }); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  const ctl = useMemo(() => ({ p: { ...p, ...draft.p } as unknown as Record<string, number>, set: (k: string, v: number) => setDraft(d => ({ ...d, p: { ...d.p, [k]: v } })),
+    alm: draft.alm ?? alm, setAlm: (v: boolean) => setDraft(d => ({ ...d, alm: v })), def: DEF as unknown as Record<string, number>, pending, build, setNow: (k: string, v: number) => set(k as Key, v) }), [p, alm, draft, pending, build]);  // eslint-disable-line react-hooks/exhaustive-deps
   const { now, other, ceoBase, busy, error } = useRun(p, alm, fb, cmp);
+  // the Mortgage portfolio box on the canvas (Jesse, 2 Dec 2026): open, the side panel values the book at the cursor with
+  // the housing market and the desk in the future paths (same scenario as the canvas, incl. the CEO's choices)
+  const [pfYear, setPfYear] = useState<number | null>(null);
+  const onPortfolio = useCallback((y: number | null) => { setPfYear(y); if (y != null) setSide(true); }, []);
+  const pfVal = pfYear == null ? null : Math.min(Math.max(Math.round((pfYear - YEAR0) * 2) / 2, 1), 28.5);
+  const { cp, cbusy, cerr } = useCoupled(pfVal == null ? null : { overrides: overrides(p), alm_on: alm, housing_feedback: fb, val_year: pfVal });
   // the side panel opens by itself the first time a CEO makes a choice (its effect is shown there)
   const opened = useRef(false);
   useEffect(() => { if (ceoBase && !opened.current) { opened.current = true; setSide(true); } }, [ceoBase]);
@@ -303,7 +323,7 @@ export function BankMode() {
   const legend = [{ name: alm ? (fb ? 'Closed loop' : 'Closed loop, market blind') : 'Open loop (rates without feedback)', color: C.now }, ...(other ? [{ name: COMPARE[cmp].legend, color: C.cmp, dash: 'dash' }] : [])];
 
   const left = <div className="bank-left">
-    <div className="left-head"><div><p className="eyebrow">Disturbances d and model choices</p><h3>Bank scenario</h3></div>{dirty && <button className="ghost small" onClick={() => { setP(DEF); setAlm(true); setFb(true); }}><RotateCcw size={14}/> Reset</button>}</div>
+    <div className="left-head"><div><p className="eyebrow">Disturbances d and model choices</p><h3>Bank scenario</h3></div>{dirty && <button className="ghost small" onClick={() => { setP(DEF); setAlm(true); setFb(true); setDraft({ p: {} }); }}><RotateCcw size={14}/> Reset</button>}</div>
     <label className="bank-cmp">Compare with <select value={cmp} onChange={e => setCmp(e.target.value as Compare)}>{(Object.keys(COMPARE) as Compare[]).map(k => <option key={k} value={k}>{COMPARE[k].label}</option>)}</select></label>
     {panel('others')}{panel('covid')}{panel('gov')}{panel('economy')}
   </div>;
@@ -317,7 +337,8 @@ export function BankMode() {
       <button role="tab" aria-selected={view === 'loop'} className={view === 'loop' ? 'on' : ''} onClick={() => setView('loop')}>Control-loop view</button>
     </div>}
     {view === 'bus' && <div ref={setBusSlot} className="bus-tools-slot"/>}
-    <button className={lab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={lab} onClick={() => setLab(v => !v)}>SOT lab</button>
+    <button className={lab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={lab} onClick={() => { setPlab(false); setLab(v => !v); }}>SOT lab</button>
+    <button className={plab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={plab} onClick={() => { setLab(false); setPlab(v => !v); }}>Portfolio lab</button>
     {busy && <LoaderCircle className="spin" size={16} aria-label="Running"/>}
   </>, slot);
   return <div className="bank-mode full">
@@ -327,6 +348,7 @@ export function BankMode() {
       : <button className="dock-handle bank-handle" aria-label="Open scenario panel" title="Open scenario panel" onClick={() => setScen(true)}><ChevronRight size={16}/><span>Scenario</span></button>)}
     <div className="bank-main">
     {lab && <SotLab onClose={() => setLab(false)} onCanvas={toCanvas}/>}
+    {plab && <PortfolioLab onClose={() => setPlab(false)}/>}
     {welcome && <div className="backdrop" role="dialog" aria-modal="true" aria-label="Welcome"><div className="modal bank-welcome">
       <p className="eyebrow">ALM Lab</p><h2>Two banks and the housing market, as one circuit</h2>
       <p>See how a bank’s ALM desk steers its rates to keep its capital and funding on target, what its CEO can choose, and what happens when a competitor moves or a regulatory rate shock hits.</p>
@@ -336,7 +358,7 @@ export function BankMode() {
     {broken.length > 0 && <p className="notice bad">{broken.map(r => `${r === now ? 'This run' : 'The comparison'} runs away in ${((r.breakdown_year ?? 0) + YEAR0).toFixed(1)}`).join('; ')}: the desk raises rates, prices fall, Tier 1 falls further, the desk raises rates again. The model leaves its valid range there, so the lines stop.</p>}
 
     {view === 'bus' && (now?.result ? <BankBusView result={now.result} patch={patchMap} desk={<LiveDesk p={p} alm={alm}/>} toolsSlot={busSlot}
-      crisisOn={p.funding_cut > 0 || p.premium_pp > 0} shock={p.shock_scen} setShock={k => set('shock_scen', k)} alm={alm} setAlm={setAlm} story={story} setStory={setStory} caption={labCap} cinfo={{ desk: p.comp_desk > 0, target: p.comp_t1_target_pct, Kp: p.Kp_c, Ki: p.Ki_c, gap: p.competitor > 0 ? p.comp_gap_pp : 0, rmStep: p.comp_rm_pp, rsStep: p.comp_rs_pp, stepYear: p.step_year }} ctl={ctl} onAction={id => { if (id === 'sotlab') setLab(true); }}/> : <section className="panel"><p className="muted">{busy || !error ? 'Running the bank netlist…' : 'No run.'}</p></section>)}
+      crisisOn={p.funding_cut > 0 || p.premium_pp > 0} shock={p.shock_scen} setShock={k => set('shock_scen', k)} alm={alm} setAlm={setAlm} story={story} setStory={setStory} caption={labCap} cinfo={{ desk: p.comp_desk > 0, target: p.comp_t1_target_pct, Kp: p.Kp_c, Ki: p.Ki_c, gap: p.competitor > 0 ? p.comp_gap_pp : 0, rmStep: p.comp_rm_pp, rsStep: p.comp_rs_pp, stepYear: p.step_year }} ctl={ctl} busy={busy} onPortfolio={onPortfolio} onAction={id => { if (id === 'sotlab') { setPlab(false); setLab(true); } if (id === 'portlab') { setLab(false); setPlab(true); } }}/> : <section className="panel"><p className="muted">{busy || !error ? 'Running the bank netlist…' : 'No run.'}</p></section>)}
     {view === 'loop' && <BankCtx.Provider value={variant}>
       {scenario && now?.result ? <ModelMap key="bank" scenario={scenario} result={now.result} pinned={null} busy={busy} run={() => {}} setFeedback={setAlm} update={() => {}} design={DESIGN} setDesign={() => {}} lag={0} left={left}/>
         : <section className="panel"><p className="muted">{busy || !error ? 'Running the bank netlist…' : 'No run.'}</p></section>}
@@ -344,6 +366,13 @@ export function BankMode() {
 
     </div>
     {side ? <aside className="inspector bank-side" aria-label="Results"><button className="dock-toggle" aria-label="Collapse panel" title="Collapse panel" onClick={() => setSide(false)}><Minus size={14}/></button>
+    {pfVal != null && <section className="panel port-panel"><p className="eyebrow">Treasury · Mortgage portfolio {cbusy && <LoaderCircle className="spin" size={13} aria-label="Valuing"/>}</p>
+      <h3>Valued with the housing market · {(YEAR0 + pfVal).toFixed(1)}</h3>
+      <p className="muted small">Today’s book (at the canvas cursor) runs off along the model’s own future: the canvas scenario, including the CEO’s choices, with a parallel rate move of −2 … +2 pp added at the cursor. Route 1: the simulated moves. Route 2: the small-signal transfer function at s = r. About 7 s per half year of cursor; demo prepayment values.</p>
+      {cerr && <p className="notice bad">{cerr}</p>}
+      {cp ? <>{cp.beyond_run_years > 0 && <p className="muted small">The run ends in {(YEAR0 + 29).toFixed(0)}: the last {cp.beyond_run_years.toFixed(1)} years of the run-off hold the rates and moving rate of that year.</p>}
+        <CoupledView cp={cp} loop={alm ? 'closed' : 'open'}/></> : <p className="muted">{cbusy ? 'Valuing (about 7 seconds)…' : ''}</p>}
+    </section>}
     {ceoBase && now && <section className="panel ceo-effect"><p className="eyebrow">Effect of the CEO’s choices</p>
       <p className="muted small">The run with the CEO’s choices minus the same run without them; year 0 is the decision year ({(YEAR0 + p.step_year).toFixed(1)}).</p>
       <ResponseView main={{ base: ceoBase as unknown as Run, step: now as unknown as Run }} compIn={p.competitor > 0} t0={p.step_year} compact/></section>}

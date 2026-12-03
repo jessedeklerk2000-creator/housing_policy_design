@@ -68,7 +68,7 @@ export function SotLab({ onClose, onCanvas }: { onClose: () => void; onCanvas?: 
           <li>The official SOT values (ΔEVE, ΔNII per scenario) are on the canvas in the Financial sector’s SOT card; this lab shows how the shock works through the books over time.</li>
           <li>Each rate follows the shock at its own maturity: savings at the short end (half of the move passes on), firm loans at 10 years, mortgages at 30 years.</li>
           <li>Savers move 5.4% of deposits per pp the savings rate falls behind the alternatives, over about a year (Drechsler, Savov &amp; Schnabl 2017, US data).</li>
-          <li><b>Not yet:</b> the whole mortgage book reprices at once (as if floating), so the first-year effect on interest income is too large; Dutch mortgages are mostly fixed for 10 years.</li>
+          <li>My Bank’s mortgage book has 10 vintages with a 10-year fixed rate: its income follows a rate move one vintage at a time (and faster through refinancing; see the Portfolio lab). The competitor’s book still reprices at once.</li>
           <li>The strength of the rate channel to house prices (× 300) is a demo choice.</li>
         </ul></details>
       </aside>

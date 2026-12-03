@@ -7,10 +7,10 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1700, height: 1000 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(1500);
 const res = { switches: await page.getByRole('group', { name: 'Connections' }).count() + await page.getByRole('group', { name: 'Who controls' }).count() };
-await page.getByRole('button', { name: 'Guided tour' }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: /^Step 4:/ }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Leave the tour' }).click();  /* tour step 4: the competitor in the circuit */ await page.waitForTimeout(6000);
+await page.getByRole('button', { name: 'Guided tour' }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: /^Step 6:/ }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Leave the tour' }).click();  /* tour step 4: the competitor in the circuit */ await page.waitForTimeout(6000);
 res.stepBox = await page.locator('.story-caption').count();  // no caption box
 const click = async (name, i = -1) => { const b = page.getByRole('button', { name }); const n = await b.count(); if (!n) { fail.push('no ' + name); return; } await (i < 0 ? b.last() : b.nth(i)).click(); await page.waitForTimeout(900); };
-await click('Expand Banking Operations'); await click('Expand ALM Desk'); /* step 2 opens its statements */
+await click('Expand Banking Operations'); if (!(await page.locator('svg[aria-label="Competitor ALM Desk breadboard"]').count())) await click('Expand ALM Desk');  /* tour step 6 opens its desk (3 Dec 2026) */ /* step 2 opens its statements */
 res.compBoards = await page.locator('svg[aria-label="Competitor ALM Desk breadboard"]').count() + await page.locator('svg[aria-label="Competitor Operations breadboard"]').count();
 // plot a line of the competitor's income statement: the plot card must sit inside its (grown) box
 const body = page.locator('.bus-stmt-body').last(); const v = body.locator('.stmt-val').first(); await v.click({ force: true }); await page.waitForTimeout(1200);

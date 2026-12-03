@@ -162,6 +162,10 @@ class BankRequest(BaseModel):
         return clamp(v)
 
 
+class CoupledRequest(BankRequest):
+    val_year: float = Field(3.0, ge=1.0, le=28.5)   # valuation date (model years); paths after year 29 hold their last value
+
+
 def bank_run(r: BankRequest) -> dict:
     from .bank_netlist import cached
     return cached(tuple(sorted(r.overrides.items())), r.alm_on, r.housing_feedback, r.full)
@@ -277,6 +281,17 @@ def create_app(database: Path | None = None) -> FastAPI:
     def bank_simulate(r: BankRequest):
         with SLOTS:
             return bank_run(r)
+
+    # Portfolio lab, coupled valuation (1 Dec 2026): EV, duration and convexity with the housing market and the desk in
+    # the future paths (route 1: simulated moves; route 2: small-signal transfer function at s = r). About 7 s uncached.
+    @app.post("/api/bank/portfolio_coupled")
+    def bank_portfolio_coupled(r: CoupledRequest):
+        from .portfolio_coupled import coupled
+        with SLOTS:
+            try:
+                return coupled(r.overrides, r.alm_on, r.housing_feedback, round(r.val_year * 2) / 2)
+            except RuntimeError as e:
+                raise HTTPException(422, str(e))
 
     # Supervisory Outlier Test (26 Nov 2026): six rate shocks on My Bank's balance sheet (housing/sot.py)
     @app.get("/api/bank/sot")
