@@ -162,13 +162,13 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
 
 /** A line over the run with the Play cursor (clicked number on a statement). */
 // y2: the other bank's same account (compare); My Bank blue, the competitor amber, each in its own colour whichever box plots it
-export function StmtPlot({ y, at, years, unit, label, min, y2, names }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number; y2?: (number | null)[]; names?: [string, string] }) {
+export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number; y2?: (number | null)[]; names?: [string, string]; raw?: boolean }) {  // raw: two lines in their own units, never indexed (4 Dec 2026)
   // compare with very different levels (My Bank 126% against 41%): both as an index, start = 100, so both moves show (30 Nov 2026)
   const first = (a: number[]) => a.find(Number.isFinite) ?? NaN, raw1 = y.map(v => v ?? NaN), raw2 = y2?.map(v => v ?? NaN);
   const f1 = first(raw1), f2 = raw2 ? first(raw2) : NaN;
   // compare: always as an index, start = 100 (Jesse, 2 Dec 2026: mixing index and levels was confusing); a line that starts at 0 or
   // with opposite signs cannot be indexed and stays in levels
-  const indexed = !!raw2 && Number.isFinite(f1) && Number.isFinite(f2) && f1 * f2 > 0;
+  const indexed = !raw && !!raw2 && Number.isFinite(f1) && Number.isFinite(f2) && f1 * f2 > 0;
   const W = 330, H = 96, pad = 6, ok = indexed ? raw1.map(v => 100 * v / f1) : raw1, ok2 = indexed ? raw2!.map(v => 100 * v / f2) : raw2, fin = [...ok, ...(ok2 ?? [])].filter(Number.isFinite);
   if (!fin.length) return null;
   let lo = Math.min(...fin, ...(min !== undefined ? [min] : [])), hi = Math.max(...fin, ...(min !== undefined ? [min] : [])); { const mid = (lo + hi) / 2, minSpan = Math.max(0.01, 1e-3 * Math.abs(mid));  // a series at rest: solver noise (±0.0002) must not fill the card as steps (Jesse, 3 Dec 2026)
@@ -178,7 +178,7 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names }: { y: (nu
   const m = (hi - lo) * 0.1; lo -= m; hi += m;
   const sx = (i: number) => pad + i / (y.length - 1) * (W - 2 * pad), sy = (v: number) => H - 16 - (v - lo) / (hi - lo) * (H - 26);
   const pts = (a: number, b: number, arr = ok) => arr.slice(a, b).map((v, i) => Number.isFinite(v) ? `${sx(a + i)},${sy(v)}` : '').filter(Boolean).join(' ');
-  const COLS: Record<string, string> = { 'My Bank': '#2e5d8f', Competitor: '#b9770e' }, c1 = ok2 && names ? COLS[names[0]] : undefined, c2 = names ? COLS[names[1]] : '#b9770e';
+  const COLS: Record<string, string> = { 'My Bank': '#2e5d8f', Competitor: '#b9770e' }, c1 = ok2 && names ? COLS[names[0]] : undefined, c2 = names ? COLS[names[1]] ?? '#8a948f' : '#b9770e';  // a reference line without a bank colour: grey (was undefined: a black dot without a line, 4 Dec 2026)
   const f = (v: number) => Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
   return <div className="stmt-plot"><svg width={W} height={H} role="img" aria-label={`${label} over time`}>
     {lo < 0 && hi > 0 && <line x1={pad} x2={W - pad} y1={sy(0)} y2={sy(0)} stroke="#d5dbd8"/>}
@@ -190,5 +190,5 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names }: { y: (nu
     {Number.isFinite(ok[at]) && <circle cx={sx(at)} cy={sy(ok[at])} r={3.5} style={{ fill: c1 ?? "var(--plot, #3f9a1f)" }}/>}
     <text x={W - pad} y={11} textAnchor="end" className="mini-tick">{f(hi - m)}</text><text x={W - pad} y={H - 18} textAnchor="end" className="mini-tick">{f(lo + m)}</text>
     <text x={pad} y={H - 3} className="mini-tick">{years[0].toFixed(0)}</text><text x={W - pad} y={H - 3} textAnchor="end" className="mini-tick">{years[years.length - 1].toFixed(0)}</text>
-  </svg><small>{indexed ? <b>Index, start = 100</b> : ok2 ? `${unit} (starts at 0: no index)` : unit}{ok2 && names && <> · <b style={{ color: c1 }}>{names[0]} {indexed && Number.isFinite(ok[at]) ? f(ok[at]) : Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'}</b> · <b style={{ color: c2 }}>{names[1]} {indexed && ok2 && Number.isFinite(ok2[at]) ? f(ok2[at]) : raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'}</b>{indexed && <> <span className="muted">(now {Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'} · {raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'} {unit})</span></>}</>}</small></div>;
+  </svg><small>{indexed ? <b>Index, start = 100</b> : ok2 && !raw ? `${unit} (starts at 0: no index)` : unit}{ok2 && names && <> · <b style={{ color: c1 }}>{names[0]} {indexed && Number.isFinite(ok[at]) ? f(ok[at]) : Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'}</b> · <b style={{ color: c2 }}>{names[1]} {indexed && ok2 && Number.isFinite(ok2[at]) ? f(ok2[at]) : raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'}</b>{indexed && <> <span className="muted">(now {Number.isFinite(raw1[at]) ? f(raw1[at]) : '–'} · {raw2 && Number.isFinite(raw2[at]) ? f(raw2[at]) : '–'} {unit})</span></>}</>}</small></div>;
 }

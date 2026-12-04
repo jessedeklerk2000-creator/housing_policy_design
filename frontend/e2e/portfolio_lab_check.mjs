@@ -11,6 +11,8 @@ res.cvx = cvx;
 if (res.cards < 9 || !(cvx < 0) || res.bars < 10) fail.push(['down', res]);
 await page.screenshot({ path: `${out}/portfolio_lab.png` });
 // coupled valuation (1 Dec 2026): second story line, table and the coupled charts; coupled convexity above the snapshot's
+// the lab opens in open loop since 4 Dec 2026; this comparison is about the closed loop (the desk pulls the rate back)
+await page.getByRole('group', { name: 'My ALM desk' }).getByRole('button', { name: /closed/i }).click(); await page.waitForTimeout(2000); await page.waitForFunction(() => !document.querySelector('[aria-label="Valuing"]') && !/Valuing/.test(document.body.innerText), null, { timeout: 120000 }); await page.waitForTimeout(1500);
 await page.waitForSelector('.lab-table', { timeout: 60000 });
 res.coupled = await page.locator('.lab-story').nth(1).innerText();
 const m = res.coupled.match(/convexity (−?[\d.]+) years² coupled against (−?[\d.]+)/);

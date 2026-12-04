@@ -7,7 +7,8 @@ const page = await browser.newPage({ viewport: { width: 1700, height: 1000 } });
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(1500);
 await page.getByRole('button', { name: 'Guided tour' }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: /^Step 6:/ }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Leave the tour' }).click();  /* tour step 4: the competitor in the circuit */ await page.waitForTimeout(7000);
 const res = {};
-await page.getByRole('button', { name: 'Compare the banks in the plots' }).first().click(); await page.waitForTimeout(500);
+{ const cb = page.getByRole('button', { name: 'Compare the banks in the plots' }); if (await cb.count()) await cb.first().click(); }  /* tour step 6 may already compare (3 Dec 2026) */ await page.waitForTimeout(500);
+{ const eb = page.getByRole('button', { name: 'Expand Balance sheet' }); if (await eb.count()) { await eb.last().dispatchEvent('click'); await page.waitForTimeout(1200); } }  /* step 6 opens the metrics (3 Dec 2026) */
 const bal = page.locator('.bus-stmt-body').filter({ hasText: 'Loans to firms' }).last();
 res.firmLine = await bal.count();
 await bal.locator('.stmt-row').filter({ hasText: 'Mortgages' }).first().locator('.stmt-val').click({ force: true }); await page.waitForTimeout(800);

@@ -89,7 +89,7 @@ function treasuryLayout(tx: number, top: number, o: Open, sizes: Record<string, 
   // the mortgage portfolio (Jesse, 2 Dec 2026): its own box in Treasury, under Accounting (both banks since the competitor
   // has its own ladder, 2 Dec 2026); the ALM column starts right of it
   const accF0: R = { x: acc.x - 20, y: acc.y - 36, w: acc.w + 40, h: acc.h + 56 };
-  const po = !!o[pre + 'port'], port: R = { x: acc.x, y: accF0.y + accF0.h + 60, w: po ? 420 : 260, h: po ? HEAD + (pre ? 330 : 400) : 110 };
+  const po = !!o[pre + 'port'], port: R = { x: acc.x, y: accF0.y + accF0.h + 60, w: po ? 420 : 260, h: po ? HEAD + (pre ? 520 : 690) : 110 };  // tall enough for every row: its plot cards float outside (4 Dec 2026)
   const c = Math.max(acc.x + acc.w, port ? port.x + port.w : 0) + 200, alco: R = { x: c, y: top + 40, w: 230, h: 90 }, sum: P = [c + 115, alco.y + alco.h + 90];
   const desk: R = o[pre + 'desk'] ? { x: c, y: sum[1] + 80, w: dw, h: HEAD + 14 + (dw - 16) * vb[1] / vb[0] } : { x: c, y: sum[1] + 80, w: 230, h: 110 };
   const accF: R = { x: acc.x - 20, y: acc.y - 36, w: acc.w + 40, h: acc.h + 56 };
@@ -209,18 +209,57 @@ function PortBody({ result, at, comp }: { result: Result; at: number; comp?: boo
   const N = 10, tau = (result as Result & { portfolio_tau?: number[] }).portfolio_tau ?? Array.from({ length: N }, (_, i) => N - i - 0.5);
   const tr = (k: string) => readTrace(result, k)?.[at] ?? null;
   const x = comp ? 'c' : '', B = Array.from({ length: N }, (_, i) => tr(`Port:b${x}${i + 1}`) ?? 0), c = Array.from({ length: N }, (_, i) => tr(`Port:cp${x}${i + 1}`) ?? 0);
-  const L = (k: string) => tr((comp ? 'LedgerC:' : 'Ledger:') + k), rn = (comp ? tr('Ledger:new_rate') : L('new_rate')) ?? 0;
+  const P = comp ? 'LedgerC:' : 'Ledger:', L = (k: string) => tr(P + k), rn = (comp ? tr('Ledger:new_rate') : L('new_rate')) ?? 0;
   const fx = (v: number | null, d: number) => v == null ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(d);
-  // one number per row (3 Dec 2026, Jesse: 'what is the point of two numbers on one line'); book vs economic value spelled out
-  const rows: [string, string][] = comp ? [['Book (balance owed)', fx(L('mortgages'), 1)], ['Average coupon · its new loans', `${fx(L('coupon'), 2)}% · ${fx(L('rate'), 2)}%`],
-    ['Prepaid from savings, a year', fx(L('prepay_sav'), 2)], ['Prepaid by refinancing, a year', fx(L('prepay_refi'), 2)], ['Prepaid by movers, a year', fx(L('prepay_move'), 2)], ['Switching at the reset', `${fx(L('switch_in'), 2)} a year from My Bank`]] : [['Book (balance owed)', fx(L('mortgages'), 1)], ['Economic value (worth today)', `${fx(L('ev'), 1)} (${(L('ev_gain') ?? 0) >= 0 ? '+' : ''}${fx(L('ev_gain'), 2)})`],
-    ['Average coupon · new loans', `${fx(L('coupon'), 2)}% · ${fx(rn, 2)}%`], ['Duration', `${fx(L('duration'), 2)} years`],
-    ['Convexity', `${fx(L('convexity'), 1)} years²`], ['Convexity without refinancing', `${fx(L('convexity_fixed'), 1)} years²`],
-    ['Prepaid from savings, a year', fx(L('prepay_sav'), 2)], ['Prepaid by refinancing, a year', fx(L('prepay_refi'), 2)], ['Prepaid by movers, a year', fx(L('prepay_move'), 2)], ['Carry: income lost a year by this year’s prepayments', fx(L('prepay_carry'), 3)]];
+  // every row plots its series over time when clicked (4 Dec 2026, Jesse: 'time plots of all the values in the portfolio');
+  // one number per row; [label, value, series, unit, second series shown with it]
+  type Row = [string, string, string, string, string?, Row[]?];
+  // the prepayments bundled (4 Dec 2026, Jesse): the total, unfolded (▸) into its three sources
+  const PREPAID: Row = ['Prepaid, a year (total)', fx(L('prepay_total'), 2), P + 'prepay_total', 'model units / year', undefined, [
+    ['from savings', fx(L('prepay_sav'), 2), P + 'prepay_sav', 'model units / year'],
+    ['by customers refinancing (a lower rate elsewhere or a new loan)', fx(L('prepay_refi'), 2), P + 'prepay_refi', 'model units / year'],
+    ['by movers who do not take their loan along', fx(L('prepay_move'), 2), P + 'prepay_move', 'model units / year']]];
+  const rows: Row[] = comp ? [
+    ['Book (balance owed)', fx(L('mortgages'), 1), P + 'mortgages', 'model units'],
+    ['Average coupon of the book', `${fx(L('coupon'), 2)}%`, P + 'coupon', '%', P + 'rate'],
+    ['Its rate for new loans', `${fx(L('rate'), 2)}%`, P + 'rate', '%'],
+    PREPAID,
+    ['Ported by movers (stays in the book), a year', fx(L('ported'), 2), P + 'ported', 'model units / year'],
+    ['Moving rate (housing market)', `${fx(L('moving_rate'), 2)}% a year`, P + 'moving_rate', '%'],
+    ['Switching in at the reset, a year', fx(L('switch_in'), 2), P + 'switch_in', 'model units / year']] : [
+    ['Book (balance owed)', fx(L('mortgages'), 1), P + 'mortgages', 'model units'],
+    ['Economic value (worth today)', fx(L('ev'), 1), P + 'ev', 'model units', P + 'mortgages'],
+    ['Economic value − book', `${(L('ev_gain') ?? 0) >= 0 ? '+' : ''}${fx(L('ev_gain'), 2)}`, P + 'ev_gain', 'model units'],
+    ['Average coupon of the book', `${fx(L('coupon'), 2)}%`, P + 'coupon', '%', P + 'new_rate'],
+    ['Rate for new loans', `${fx(rn, 2)}%`, P + 'new_rate', '%'],
+    ['Duration', `${fx(L('duration'), 2)} years`, P + 'duration', 'years'],
+    ['Convexity', `${fx(L('convexity'), 1)} years²`, P + 'convexity', 'years²', P + 'convexity_fixed'],
+    PREPAID,
+    ['Ported by movers (stays in the book), a year', fx(L('ported'), 2), P + 'ported', 'model units / year'],
+    ['Moving rate (housing market)', `${fx(L('moving_rate'), 2)}% a year`, P + 'moving_rate', '%'],
+    ['Carry: income change a year from this year’s prepayments (+ gain, − loss)', fx(L('prepay_carry'), 3), P + 'prepay_carry', 'model units / year²']];
+  // one scale for the whole run (this bank's largest vintage balance), so a bar's height means the same at every cursor
+  const ymax = useMemo(() => Math.max(1e-9, ...Array.from({ length: N }, (_, i) => readTrace(result, `Port:b${x}${i + 1}`) ?? []).flat().map(v => v ?? 0)), [result, x]);
+  const [open, setOpen] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Record<string, [number, number]>>({}), [ex, setEx] = useState<Set<string>>(new Set());
+  const toggle = (k: string) => setOpen(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const NAMES: Record<string, [string, string]> = { ev: ['Economic value', 'Book'], coupon: ['Average coupon', 'New loans'], convexity: ['Customers refinance', 'If they could not (grey)'] };
+  // a row's plot card floats next to the box and can be dragged anywhere on the canvas by its header, as the statement plots
+  const startDrag = (k: string) => (ev: React.PointerEvent<HTMLDivElement>) => { ev.stopPropagation(); ev.preventDefault();
+    const el = ev.currentTarget, card = el.parentElement!, z = card.getBoundingClientRect().width / card.offsetWidth || 1, x0 = ev.clientX, y0 = ev.clientY, d0 = drag[k] ?? [0, 0];
+    el.setPointerCapture(ev.pointerId);
+    const move = (e: PointerEvent) => setDrag(o => ({ ...o, [k]: [d0[0] + (e.clientX - x0) / z, d0[1] + (e.clientY - y0) / z] }));
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); };
   return <div className="port-body">
-    <Vintages B={B} c={c} tau={tau} rnew={rn}/>
-    <table className="bk-table port-table"><tbody>{rows.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}</tbody></table>
-    <p className="muted small">{comp ? 'Snapshot at the cursor. Its customers can switch bank only when their fixed rate ends (the reset).' : 'Snapshot at the cursor. Side panel: valued with the housing market, with the frequency response.'}</p>
+    <Vintages B={B} c={c} tau={tau} rnew={rn} ymax={ymax}/>
+    <div className="port-table">{rows.flatMap(r => [r, ...(r[5] && ex.has(r[2]) ? r[5].map(c => [...c, undefined, undefined, true] as unknown as Row) : [])]).map(row => { const [a, b, k, u, k2, sub] = row, child = (row as unknown[])[6] === true, on = open.has(k), key = k.split(':')[1];
+      return <div key={k} className={'port-line' + (on ? ' on' : '') + (child ? ' child' : '')}>
+        <div className="port-row" role="button" onClick={e => { e.stopPropagation(); toggle(k); }} title="Click to plot over time"><span>{sub ? <button className="port-ex" aria-expanded={ex.has(k)} aria-label={`${ex.has(k) ? 'Fold' : 'Unfold'} ${a}`} onClick={e => { e.stopPropagation(); setEx(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; }); }}>{ex.has(k) ? '▾' : '▸'}</button> : null}{a}</span><span>{b} <span className="port-fold">{on ? '−' : '+'}</span></span></div>
+        {on && <div className="stmt-plot-card port-card nodrag nopan" style={drag[k] ? { transform: `translate(${drag[k][0]}px, ${drag[k][1]}px)` } : undefined} onClick={e => e.stopPropagation()}>
+          <div className="stmt-plot-head" onPointerDown={startDrag(k)}><b>{a}</b><button aria-label={`Close plot ${a}`} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); toggle(k); }}>×</button></div>
+          <StmtPlot y={readTrace(result, k) ?? []} at={at} years={result.year} unit={u} label={a} y2={k2 ? readTrace(result, k2) ?? undefined : undefined} names={NAMES[key] ?? undefined} raw/></div>}
+      </div>; })}</div>
+    <p className="muted small">{comp ? 'Snapshot at the cursor; click a row to plot it over time (drag a plot by its header). Its customers can switch bank only when their fixed rate ends (the reset).' : 'Snapshot at the cursor; click a row to plot it over time (drag a plot by its header). Side panel: valued with the housing market, with the frequency response.'}</p>
   </div>;
 }
 
@@ -1108,12 +1147,7 @@ function Inner({ result, desk, patch, toolsSlot, crisisOn, shock, setShock, alm,
   const wasPending = useRef(false), built = useRef(false);
   useEffect(() => { if (wasPending.current && !ctl?.pending) built.current = true; wasPending.current = !!ctl?.pending; }, [ctl?.pending]);
   useEffect(() => { if (built.current && !busy) { setAt(0); built.current = false; } }, [result, busy]);
-  // a rate shock chosen in the toolbar (3 Dec 2026): once its run is in, the cursor moves just past the shock year, so the
-  // yield curve and the cards show the shocked state at once (the shock starts in its year, not at the cursor's 1996.5)
-  const shockJump = useRef(false), prevShock = useRef(shock);
-  useEffect(() => { if (shock !== prevShock.current) { prevShock.current = shock; if (shock > 0 && !story) shockJump.current = true; } }, [shock, story]);
-  useEffect(() => { if (!shockJump.current || busy) return; shockJump.current = false; const y0 = result.year[0] + 3 + 0.5;
-    const i = result.year.findIndex(y => y >= y0); if (i >= 0) { setPlaying(false); setAt(i); } }, [result, busy]);
+  // a toolbar rate shock no longer moves the cursor: the run starts at the beginning (4 Dec 2026, Jesse)
   const [map, setMap] = useState<MapData | null>(null);
   const rf = useReactFlow();
   useEffect(() => { api<MapData>('/model/map').then(m => setMap(patch(m))).catch(() => setMap(null)); }, [patch]);

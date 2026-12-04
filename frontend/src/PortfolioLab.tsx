@@ -73,15 +73,23 @@ const f = (v: number | null | undefined, d = 2) => v == null || !isFinite(v) ? '
  * bar; label on top = its fixed coupon. Green: coupon above today's new-loan rate (by more than 0.05 pp), so worth more than
  * par and the loans customers want to refinance; grey: coupon at or below today's rate.
  * Since 2 Dec 2026 all bars are green (Jesse): the colour added little; today's rate is in the legend. */
-export function Vintages({ B, c, tau, rnew }: { B: number[]; c: number[]; tau: number[]; rnew: number }) {
-  const W = 420, H = 196, l = 34, b = 34, t = 14, bw = (W - l - 8) / B.length, top = Math.max(...B, 1e-9);
+// y-axis and a fixed scale (4 Dec 2026, Jesse: 'the bars move up and down without knowing what happens'): ymax is the
+// largest balance over the run when given, so a bar's height means the same at every cursor position
+export function Vintages({ B, c, tau, rnew, ymax }: { B: number[]; c: number[]; tau: number[]; rnew: number; ymax?: number }) {
+  const W = 420, H = 206, l = 44, b = 34, t = 24, bw = (W - l - 8) / B.length, top = Math.max(ymax ?? 0, ...B, 1e-9), ph = H - t - b - 12;
+  const step = (() => { const r = top / 4, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; })();
+  const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, k) => k * step), yOf = (v: number) => H - b - v / top * ph;
   return <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Vintages of the mortgage book: balance and coupon by years to the rate reset">
-    {B.map((x, i) => { const h = x / top * (H - t - b - 22), X = l + i * bw + 3;
+    {ticks.map(v => <g key={v}><line x1={l - 3} x2={W - 4} y1={yOf(v)} y2={yOf(v)} stroke="#e4e9ef" strokeWidth={1}/>
+      <text x={l - 6} y={yOf(v) + 3} textAnchor="end" className="mini-tick">{v < 10 && step < 1 ? v.toFixed(1) : v.toFixed(0)}</text></g>)}
+    <line x1={l - 3} x2={l - 3} y1={yOf(top)} y2={H - b} stroke="#9aa6b2" strokeWidth={1}/>
+    <text x={10} y={t + ph / 2} className="mini-tick" transform={`rotate(-90 10 ${t + ph / 2})`} textAnchor="middle">balance (model units)</text>
+    {B.map((x, i) => { const h = x / top * ph, X = l + i * bw + 3;
       return <g key={i}><rect x={X} y={H - b - h} width={bw - 6} height={Math.max(h, 0.5)} rx={3} fill={G} opacity={0.85}><title>{`${tau[i].toFixed(1)} years to reset: balance ${x.toFixed(1)}, coupon ${c[i].toFixed(2)}%`}</title></rect>
         <text x={X + (bw - 6) / 2} y={H - b - h - 3} textAnchor="middle" className="mini-tick">{c[i].toFixed(2)}%</text>
         <text x={X + (bw - 6) / 2} y={H - b + 13} textAnchor="middle" className="mini-tick">{tau[i].toFixed(1)}</text></g>; })}
     <text x={l} y={H - 4} className="mini-tick">years to the rate reset →</text>
-    <text x={4} y={t - 2} className="mini-tick">bar height = balance · on top = fixed coupon · new loans today at {rnew.toFixed(2)}%</text>
+    <text x={4} y={11} className="mini-tick">on top = fixed coupon · new loans today at {rnew.toFixed(2)}%</text>
   </svg>;
 }
 
@@ -129,7 +137,7 @@ export function CoupledView({ cp, loop }: { cp: Coupled; loop: Loop }) {
 }
 
 export function PortfolioLab({ onClose }: { onClose: () => void }) {
-  const [move, setMove] = useState(2), [loop, setLoop] = useState<Loop>('closed'), [beta, setBeta] = useState(1.5), [port, setPort] = useState(0.5), [fixed, setFixed] = useState(true);
+  const [move, setMove] = useState(2), [loop, setLoop] = useState<Loop>('open'), [beta, setBeta] = useState(1.5), [port, setPort] = useState(0.5), [fixed, setFixed] = useState(true);
   const [after, setAfter] = useState(1);   // years after the move for the value curve and the vintages
   const { res, busy, err } = useRuns(move, beta, port, fixed, loop);
   const val = Math.min(Math.max(Math.round((MOVE_YEAR + after) * 2) / 2, 1), 19);

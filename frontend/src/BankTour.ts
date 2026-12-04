@@ -15,7 +15,7 @@ const COMP_REST = { competitor: 1, comp_gap_pp: 0, comp_t1_target_pct: 0 };
 // the financial crisis alone (other banks withdraw funding, interbank premium up); no Covid, stable income, no subsidies
 const CRISIS = { covid_scale: 0, income_hist: 0, hist_subsidy: 0 };
 // the competitor as built: 0.3 pp cheaper, Tier 1 target 8%, stronger gains (Bank.tsx DEF)
-const COMP = { competitor: 1 };
+const COMP = { competitor: 1, comp_desk: 1 };  // its desk on (the default is open loop since 4 Dec 2026)
 // the crisis chain: the disturbance card, funding from other banks, net interest income, Tier 1, NSFR, the mortgage margin
 const CRISIS_CARDS: BankTourStep['cards'] = [{ kind: 'd', id: 'd_others' }];
 // the crisis is a liquidity shock (3 Dec 2026): funding lost, reserves gone (LCR), central-bank borrowing, house price, Tier 1, NSFR, rate
@@ -52,11 +52,11 @@ export const BANK_TOUR: BankTourStep[] = [
   // ---- the mortgage portfolio
   { title: 'The mortgage portfolio: vintages and resets', params: { ...CALM, ...COMP_REST, step_rm_pp: 2 }, alm: false, play: true,
     open: { bank: true, tre: true, acc: true, bal: true, port: true, comp: true, 'c:tre': true, 'c:port': true, cmp: true }, plots: { bal: ['mortgages'] },
-    text: 'Each bank’s book is 10 vintages by years to the rate reset; each keeps its coupon. My Bank raises its mortgage rate 2 pp (open loop): only new loans and resets enter at the new rate; the rest ages through the ladder. Rate-sensitive customers leave at their reset; the loyal half stays, so My Bank’s book settles near 41 instead of vanishing.' },
+    text: 'Each bank’s book is 10 vintages by years to the rate reset; each keeps its coupon. My Bank raises its mortgage rate 2 pp (open loop): only new loans and resets enter at the new rate; the rest ages through the ladder. Rate-sensitive customers leave at their reset; the loyal half stays, so My Bank’s book settles near 42 instead of vanishing.' },
   { title: 'Prepayments: savers repay their mortgage', params: { ...CALM, step_rs_pp: -1 }, alm: false, play: true, cards: [{ kind: 'bus', id: 'mortgage' }, { kind: 'bus', id: 'deposit' }],
     open: { bank: true, ceo: true, tre: true, acc: true, bal: true, key: true, port: true }, plots: { bal: ['savings', 'mortgages'], key: ['srate'] },
     text: 'The CEO (open, top) cuts My Bank’s savings rate by 1 pp from 1999.5, open loop. Saving now pays less than the mortgage costs, so savers repay part of their mortgage (penalty-free, up to 10% a year). See the Mortgages card, channel 3: prepayments rise from 4.9 to 5.9 a year; the Deposits card and the balance sheet: savings fall (110 → 103). The bank lends the prepaid money out again, so the mortgage book stays.' },
-  { title: 'Falling rates: refinancing and negative convexity', params: { ...CALM, ...COMP_REST, shock_scen: 2 }, alm: true, play: true, action: { label: 'Open the Portfolio lab', id: 'portlab' },
+  { title: 'Falling rates: refinancing and negative convexity', params: { ...CALM, ...COMP_REST, shock_scen: 2 }, alm: false, play: true, action: { label: 'Open the Portfolio lab', id: 'portlab' },
     cards: [{ kind: 'bus', id: 'mortgage' }], open: { bank: true, tre: true, acc: true, inc: true, port: true, comp: true, 'c:tre': true, 'c:port': true, fs: true, curve: true }, plots: { inc: ['ii_mortgages'] },
     text: 'All rates fall 2 pp in 1999.5 (EU parallel-down shock; the curve card on the right). Customers with old high coupons refinance, up to the allowance: prepayments (Mortgages card, channel 3) rise from 4.9 to 7.9 a year at My Bank (the competitor’s book too: both portfolio boxes), and the book’s average coupon (portfolio box) falls, so interest income falls with it. The book is worth more than par, but its convexity turns negative: the high coupons leave just when they are worth most.' },
   { title: 'Regulation: the Supervisory Outlier Test (open loop)', params: { ...CALM, ...COMP_REST, shock_scen: 2 }, alm: false, play: true, action: { label: 'Open the SOT lab', id: 'sotlab' },

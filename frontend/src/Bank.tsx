@@ -32,12 +32,12 @@ interface BankRun {
 }
 
 // Defaults = bank_netlist.BANK_DEFAULTS (demo choices). Ranges = bank_netlist.RANGES.
-const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 1, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2 };
+const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 0, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2 };
 type Params = typeof DEF;
 type Key = keyof Params;
 const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], Kp_ftp_c: [0, 1], Ki_ftp_c: [0, 1], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 2] };
 // income_hist is always sent: the backend's own default is 0 (flat income), so a default-valued 1 or 2 never reached it (2 Dec 2026)
-const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => k === 'income_hist' || Math.abs(p[k] - DEF[k]) > 1e-9).map(k => [k, p[k]]));
+const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => k === 'income_hist' || k === 'comp_desk' || Math.abs(p[k] - DEF[k]) > 1e-9)  /* comp_desk: its default (0) differs from the backend's (4 Dec 2026) */.map(k => [k, p[k]]));
 const YEAR0 = 1996.46;  // calendar year of run year 0 (scenario.YEAR_AT_RAW_ZERO)
 
 type Compare = 'none' | 'off' | 'blind';
@@ -239,7 +239,8 @@ const DESIGN: Design = { K: [0, 0, 0], filtered: true, settling: 4, overshoot: 2
 
 export function BankMode() {
   const [p, setP] = useState<Params>(DEF);
-  const [alm, setAlm] = useState(true), [fb, setFb] = useState(true), [cmp, setCmp] = useState<Compare>('off');
+  // open loop by default (4 Dec 2026, Jesse)
+  const [alm, setAlm] = useState(false), [fb, setFb] = useState(true), [cmp, setCmp] = useState<Compare>('off');
   const [scen, setScen] = useState(false), [side, setSide] = useState(false), [busSlot, setBusSlot] = useState<HTMLElement | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null), [lab, setLab] = useState(false), [plab, setPlab] = useState(false);
   // welcome pop-up on every visit (Jesse, 30 Nov 2026), as the government mode's; ?welcome=0 skips it (the browser checks)
@@ -265,7 +266,7 @@ export function BankMode() {
   const [story, setStoryRaw] = useState(0), [labCap, setLabCap] = useState('');
   // the guided tour (30 Nov 2026, replaces the three story buttons): step k sets its scenario; 0 leaves the tour (scenario stays)
   const setStory = useCallback((k: number) => { setStoryRaw(k); setDraft({ p: {} }); if (k < 1 || k > BANK_TOUR.length) return;
-    const t = BANK_TOUR[k - 1]; setP({ ...DEF, ...t.params } as Params); setAlm(t.alm ?? true); }, []);
+    const t = BANK_TOUR[k - 1]; setP({ ...DEF, ...t.params } as Params); setAlm(t.alm ?? false); }, []);
   const toCanvas = useCallback((r: LabRun) => { setP({ ...DEF, ...r.overrides } as Params); setAlm(r.alm); setLabCap(r.caption); setStoryRaw(99); setLab(false); }, []);
   // CEO choices are staged (Jesse, 2 Dec 2026): they run only when Build is pressed, and Play waits for that run
   const [draft, setDraft] = useState<{ p: Partial<Params>; alm?: boolean }>({ p: {} });

@@ -22,8 +22,8 @@ await page.screenshot({ path: `${out}/ceo_me.png` });
 // the feedback switch on the e line: open the competitor's loop, its desk turns grey
 await page.locator('.fb-switch').last().dispatchEvent('click'); await page.waitForTimeout(8000);
 res.deskOpen = await page.locator('.desk-open').count();
-await page.getByRole('button', { name: 'Expand CEO' }).last().click(); await page.waitForTimeout(800);
+{ const b = page.getByRole('button', { name: 'Expand CEO' }); if (await b.count() > 1 || !(await page.locator('.ceo-panel').count() > 1)) await b.last().click(); }  /* step 6 may open the competitor's CEO itself (3 Dec 2026) */ await page.waitForTimeout(800);
 res.panels = await page.locator('.ceo-panel').count();
 await page.screenshot({ path: `${out}/ceo_comp.png` });
-if (res.panel !== 1 || !res.t1[1].includes('+1.00') || res.shocksOff !== 'true' || res.crisisArrow || res.panels !== 2 || res.deskOpen !== 1) fail.push(res);
+if (res.panel < 1 || !res.t1[1].includes('+1.00') || res.shocksOff !== 'true' || res.crisisArrow || res.panels !== 2 || res.deskOpen !== 1) fail.push(res);
 console.log(JSON.stringify({ fail, res, errors })); await browser.close(); process.exit(0);

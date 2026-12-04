@@ -19,7 +19,7 @@ await page.getByRole('button', { name: 'Expand Competitor bank' }).first().click
 await page.getByRole('button', { name: 'Expand Treasury' }).last().click(); await page.waitForTimeout(1000);
 const n = await page.getByRole('button', { name: 'Expand Mortgage portfolio' }).count();
 await page.getByRole('button', { name: 'Expand Mortgage portfolio' }).last().click(); await page.waitForTimeout(1200);
-res.portBoxes = n; res.compBody = (await page.locator('.port-body').last().innerText()).slice(0, 400);
-if (!/Switching at the reset/.test(res.compBody)) fail.push('no competitor portfolio body');
+res.portBoxes = n; res.compBody = (await page.locator('.port-body').last().innerText()).slice(0, 3000);
+if (!/Switching in at the reset/.test(res.compBody)) fail.push('no competitor portfolio body');
 await page.locator('.port-body').last().screenshot({ path: `${out}/comp_port.png` }).catch(() => {});
 console.log(JSON.stringify({ fail, res, errors })); await browser.close();

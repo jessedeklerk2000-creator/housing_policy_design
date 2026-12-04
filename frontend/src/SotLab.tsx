@@ -44,7 +44,7 @@ function Seg<T extends string | number>({ value, set, items, label }: { value: T
 
 export type LabRun = { overrides: Record<string, number>; alm: boolean; caption: string };
 export function SotLab({ onClose, onCanvas }: { onClose: () => void; onCanvas?: (r: LabRun) => void }) {
-  const [scen, setScen] = useState(2), [me, setMe] = useState<Loop>('closed'), [comp, setComp] = useState<Loop | 'none'>('none'), [cmp, setCmp] = useState(true);
+  const [scen, setScen] = useState(2), [me, setMe] = useState<Loop>('open'), [comp, setComp] = useState<Loop | 'none'>('none'), [cmp, setCmp] = useState(true);
   const compIn = comp !== 'none', compLoop: Loop = comp === 'closed' ? 'closed' : 'open', other: Loop = me === 'open' ? 'closed' : 'open';
   const main = usePair(scen, compIn, me, compLoop), alt = usePair(scen, compIn, other, compLoop, cmp);
   const name = (l: Loop) => l === 'open' ? 'my desk open loop' : 'my desk closed loop';

@@ -931,3 +931,15 @@ button.bus-ceo { cursor:pointer; font-family:inherit; } button.bus-ceo:hover { b
 /* tags on statement lines an opened metric is built from (3 Dec 2026) */
 .stmt-tag { display:inline-block; margin-left:5px; padding:0 5px; border-radius:8px; font-size:9.5px; font-style:normal; font-weight:600; line-height:15px; color:#fff; background:#7a6a9a; vertical-align:1px; }
 .stmt-tag.tag-tier1 { background:#c2701a; } .stmt-tag.tag-nsfr { background:#2b6599; }
+/* the portfolio box (4 Dec 2026): rows plot over time when clicked; the plot cards float outside the box (drag by header) */
+.bus-port-body { overflow:visible; }
+.port-table { width:100%; font-size:13px; }
+.port-line { position:relative; border-bottom:1px solid #e6ebf0; }
+.port-row { display:flex; justify-content:space-between; gap:8px; padding:4px 2px; cursor:pointer; }
+.port-row > span:last-child { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.port-row:hover { background:#f3f6fa; } .port-line.on > .port-row { background:#eef3fb; font-weight:600; }
+.port-fold { display:inline-block; width:12px; color:#7a8796; font-weight:400; }
+.port-line > .port-card { position:absolute; left:calc(100% + 22px); top:-6px; z-index:20; width:340px; }
+.bus-diagram .map-node.bus-port:has(.port-card) { z-index:7 !important; }
+.port-line.child > .port-row { padding-left:22px; font-size:12px; color:#3d4a57; }
+.port-ex { border:0; background:none; cursor:pointer; padding:0 5px 0 0; font-size:11px; color:#4a6fa5; }

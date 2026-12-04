@@ -220,13 +220,17 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
             note="Each vintage keeps the rate it was lent at until its fixed-rate period ends (10 years).")
         acc("new_rate", "Rate for new mortgages", "share-weighted rate of both banks", 100 * rn, unit=pct)
         acc("prepay_refi", "Prepayments: refinancing", "Σ refinancing rate × balance over the vintages", T("I(Bk_refi)"), ["mortgages"], py, DEMO, note=note)
+        # movers and porters made visible (4 Dec 2026): the moving rate comes from the housing model; porters keep their loan
+        acc("moving_rate", "Moving rate (housing market)", "share of homeowners who move in a year (lower when homes are under water)", 100 * th, unit="%",
+            source="Housing netlist (CPB) + DNB LTV distribution")
+        acc("ported", "Movers who take their loan along (ported)", "moving rate × share ported × book: stays in the book at its coupon", th * b["pre_port"] * M, ["mortgages"], py, DEMO)
         acc("prepay_move", "Prepayments: movers who do not port", "moving rate (housing model) × share not ported × book", th * (1 - b["pre_port"]) * M, ["mortgages"], py, DEMO,
             note="The moving rate comes from the housing model (lower when homes are under water): the link with the housing market.")
         psav = T("I(Bk_psav)") if "I(Bk_psav)" in tr else 0 * M + b["pre_free"]
         acc("prepay_sav", "Prepayments: from savings", "penalty-free part from savings × book", psav * M, ["mortgages", "savings"], py, DEMO,
             note="Grows with the households' savings and with the gap between the mortgage coupon and the savings rate (Groot & Lejour 2018); at most the penalty-free allowance. The money leaves the deposits.")
         acc("prepay_total", "Prepayments (all)", "from savings + refinancing + movers who do not port", v["prepay_sav"] + v["prepay_refi"] + v["prepay_move"], ["prepay_sav", "prepay_refi", "prepay_move"], py, DEMO)
-        acc("prepay_carry", "Prepayments × coupon gap (carry)", "− Σ prepaid a year (savings, refinancing, movers) × (old coupon − today's rate)", T("I(Bk_carry)"), ["prepay_total"], "model units / year²", DEMO,
+        acc("prepay_carry", "Carry: income change from prepayments (+ gain, − loss)", "Σ prepaid a year (savings, refinancing, movers) × (today's rate − old coupon)", T("I(Bk_carry)"), ["prepay_total"], "model units / year²", DEMO,
             note="How fast prepayments lower the yearly income: each unit prepaid and lent again at today's rate earns (old coupon − today's rate) less a year from then on, "
                  "e.g. €100m at 4% repaid and lent again at 2.5% loses €1.5m a year (first-order carry).")
         acc("ev", "Economic value of the book", "Σ_i EV_i(s) at s = new-loan rate: the Laplace transform of each vintage's cash flows", ev, ["mortgages", "coupon", "new_rate"], source=DEMO,
@@ -264,7 +268,7 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     if "ev" in v:
         groups.append(dict(id="portfolio", label="Mortgage portfolio", sections=[
             dict(label="Rates", accounts=["coupon", "new_rate"]),
-            dict(label="Prepayments", accounts=["prepay_total", "prepay_sav", "prepay_refi", "prepay_move", "prepay_carry"]),
+            dict(label="Prepayments", accounts=["prepay_total", "prepay_sav", "prepay_refi", "prepay_move", "moving_rate", "ported", "prepay_carry"]),
             dict(label="Interest-rate risk (economic value)", accounts=["ev", "ev_gain", "duration", "convexity", "convexity_fixed"])]))
     values = {k: [round(float(x), 4) if keep else None for x, keep in zip(a, valid)] for k, a in v.items()}
     return dict(version="bank-ledger-1", groups=groups, accounts=defs, values=values, thresholds=THRESHOLDS,
@@ -312,6 +316,8 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
         a_ = N_VINT / b["T_fix"]
         acc("prepay_refi", "Prepayments: refinancing", "Σ refinancing rate × balance over its vintages", T("I(Bk_refic)"), ["mortgages"], py, DEMO)
         acc("prepay_move", "Prepayments: movers who do not port", "moving rate × share not ported × its book", th * (1 - b["pre_port"]) * Mc, ["mortgages"], py, DEMO)
+        acc("moving_rate", "Moving rate (housing market)", "share of homeowners who move in a year", 100 * th, unit="%")
+        acc("ported", "Movers who take their loan along (ported)", "moving rate × share ported × its book", th * b["pre_port"] * Mc, ["mortgages"], py, DEMO)
         psav = T("I(Bk_psav)") if "I(Bk_psav)" in tr else 0 * Mc + b["pre_free"]
         acc("prepay_sav", "Prepayments: from savings", "penalty-free part from savings × its book", psav * Mc, ["mortgages"], py, DEMO)
         acc("prepay_total", "Prepayments (all)", "from savings + refinancing + movers who do not port", v["prepay_sav"] + v["prepay_refi"] + v["prepay_move"], ["prepay_sav", "prepay_refi", "prepay_move"], py, DEMO)
@@ -383,7 +389,7 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
             dict(label="Net", accounts=["cf_net"])]),
     ]
     if "prepay_refi" in v:
-        groups.append(dict(id="portfolio", label="Mortgage portfolio", sections=[dict(label="Prepayments and switching", accounts=["prepay_total", "prepay_sav", "prepay_refi", "prepay_move", "switch_in"])]))
+        groups.append(dict(id="portfolio", label="Mortgage portfolio", sections=[dict(label="Prepayments and switching", accounts=["prepay_total", "prepay_sav", "prepay_refi", "prepay_move", "moving_rate", "ported", "switch_in"])]))
     values = {k: [round(float(x), 4) if keep else None for x, keep in zip(a, valid)] for k, a in v.items()}
     return dict(version="bank-ledger-comp-1", groups=groups, accounts=defs, values=values, links=[], thresholds=THRESHOLDS,
                 basis="The competitor's statements, from its stocks and flows in the same run.")
