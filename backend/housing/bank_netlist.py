@@ -7,7 +7,7 @@ already has the ports:
       dM/dt = theta*V*l_new - theta*M - M/T   (movers re-borrow at today's value within LTV/LTI limits; amortisation)
     with theta lower when underwater (ESB 2017) and V = V0 * house price / start price.
   - Mortgage rate r_m = FTP + spread drives B§Mortgage_interest (debt x rate) instead of the fixed Interest_Rates input.
-    The netlist's rate channel is weak (+1 pp -> -0.12% price), so the change is multiplied by k_rate (demo choice).
+    The netlist's rate channel is weak (+1 pp -> -0.12% price), so the change is multiplied by k_rate (calibrated to DNB 2023).
   - Savings rate r_s = FTP - spread drives B2, the savings-interest flow (L15), which was a constant 5.
   - Government: the owner-occupied subsidy source, a user-set step (a disturbance, not a controller here).
   - Crisis: starts at the other banks only (26 Nov 2026): they withdraw wholesale funding and raise the interbank premium.
@@ -48,14 +48,27 @@ BANK_DEFAULTS = dict(
     theta0=0.06, uw_mobility=0.22, T_amort=60.0, ltv_cap=1.0, lti0=0.95, soft=0.05, sigma_ltv=0.45,
     loss_uw=0.004, rw_lo=0.12, rw_hi=0.45, ltv_split=0.55, eta_dep=0.054, tau_dep=1.0, r_mkt=0.025, ftp0=0.026, s0=0.022, w_prem=0.005,
     Kp_ftp=0.05, Ki_ftp=0.05, Kp_s=0.20, Ki_s=0.20,           # ALM desk (PI on FTP and on the spread)
+    # NII desk (Jesse, 4 Dec 2026, after the bank's ALM meeting: 'net interest income is what they steer on'). desk_nii = 1
+    # replaces My Bank's two loops by one controller on net interest income (NII): a PI on the NII error moves the client
+    # margin s (mortgage rate + s/2, savings rate - s/2). Tier 1 and NSFR are only constraints:
+    #   Tier 1 below its floor -> the NII target is raised (capital comes from retained income): + Kc_t1 x shortfall (pp) %
+    #   NSFR below its floor   -> the FTP rises (more for savings and stable funding): Kc_nsfr pp per pp of shortfall
+    # The competitor keeps the Tier 1 / NSFR desk. alco_nii_pct: the ALCO's change of the NII target (% of the start NII)
+    # from step_year on. ALL VALUES BELOW ARE DEMO VALUES (Claude's choice, no source): gains tuned in simulation, floors
+    # 12% Tier 1 (start 13.7%) and 115% NSFR (start 126%).
+    desk_nii=0.0, Kp_nii=0.1, Ki_nii=0.1, alco_nii_pct=0.0, t1_floor_pct=12.0, nsfr_floor_pct=115.0, Kc_t1=30.0, Kc_nsfr=0.6,
     # eta_dep (26 Nov 2026): savings deposits rise 5.4% per pp the savings rate rises against the market rate: Drechsler,
     # Savov & Schnabl (2017, QJE 132(4); NBER WP 22152 p. 26): a 54 bp wider savings spread goes with 2.9% lower savings
     # deposit growth, a price elasticity of -5.4 (US 1994-2014; applying it to the Netherlands is an assumption). The money
     # leaves the banking system (bonds, funds): the households' alternative to savings, here implicit.
     # Menkveld (2025) eq. 3-4 and 3-8: FTP = (loan + savings)/2, spread = loan - savings, so loan = FTP + spread/2.
     # spread0 2.2% and the spread gains 0.20 give exactly the dynamics of the earlier FTP +/- s form (s0 1.1%, gains 0.10).
-    k_rate=300.0,          # rate-channel gain, demo choice (24 Nov 2026, NSFR loop with Basel factors): -7% house price in the
-                           # crisis from the bank channel alone; settles up to 500, runs away from about 700.
+    # Rate-channel gain, recalibrated 7 Dec 2026 (Jesse approved; was 300, a demo choice that gave -37% after 5 years for
+    # +2.5 pp). Target: DNB Analysis 'Borrowing capacity and house prices' (2023, p. 8): +2.5 pp mortgage rate, no income
+    # growth -> house prices about -14% after five years; literature range 5.2-8.6% per pp (its Table 2). Open loop, calm
+    # run, +2.5 pp at all maturities: k_rate 110 gives -14.1% after 5 years and about -23% in the long run (DNB: elasticity
+    # to borrowing capacity ~1; +2.5 pp on a 30-year annuity at 3.7% cuts borrowing capacity by ~25%). Settles up to 500.
+    k_rate=110.0,
     funding_cut=0.5,       # share of wholesale funding other banks withdraw in the crisis
     # Interbank premium at the crisis peak (26 Nov 2026): the 3-month EURIBOR-EONIA swap spread rose from about 5 bp
     # before August 2007 to about 190-200 bp in October 2008 (ECB Financial Stability Review Dec 2008, Chart 3.2, p. 61;
@@ -177,6 +190,14 @@ BANK_DEFAULTS = dict(
     # stays the housing model's). Income is not linked directly: deposits in this model follow the rates, not income.
     pre_arb=0.5,
     gov_step=0.0, gov_year=5.0,  # government subsidy step (model units) and the year it starts
+    # Mortgage interest deduction (hypotheekrenteaftrek, Jesse 7 Dec 2026: 'frame the subsidy step as the deduction going up
+    # or down, and see what happens in the bank books'). hra_pp = change of the deduction rate (pp) from hra_year on, phased
+    # in over hra_ramp years. The deduction lowers what households pay after tax: net rate = coupon x (1 - deduction rate),
+    # so a change of hra_pp moves the households' net rate by -hra_pp/100 x coupon (the bank's coupon is unchanged). It
+    # enters where the households' rate enters: the netlist's rate channel (house prices) and the borrowing room (LTI,
+    # annuity; Nibud's woonquote norms count the deduction). Real path: the maximum rate fell from 52% (2013) to 37.05%
+    # (2023), 0.5 pp a year from 2014 and 3 pp a year from 2020 (Belastingdienst / Staatsblad). 0 = off.
+    hra_pp=0.0, hra_year=5.0, hra_ramp=1.0,
     # Firm loans (24 Nov 2026): a short stock fed by the netlist's firm-loan port I8 (30 a year), repaid in Lf0/30 years;
     # firms borrow eta_firm less per pp the loan rate is above its start; the loan interest B5 floats with the loan rate.
     firm_new0=30.0, eta_firm=0.10,
@@ -361,6 +382,7 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
                  - (b["r_mkt"] + b["w_prem"]) * e["Wc0e"])
         e["payc"] = (niic0 - b["loss_uw"] * e["uw0"] * b["Mc0"]) * b["E0"] / e["Ec0e"]
     e["rmavg0"] = e["rm0"] - (b["comp_gap_pp"] / 100 * c0 if on_c else 0.0)
+    e["nii0"] = e["pay0"] + b["loss_uw"] * e["uw0"] * b["M0"]   # start NII (pay0 = NII - expected losses at rest)
     v = {**b, **e}
     g = lambda k: repr(float(v[k]))
     on, fb = ("1" if alm_on else "0"), ("1" if housing_feedback else "0")
@@ -374,6 +396,14 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
     # firm-credit port (-124 on the loan-interest effort). Claude's choice: rates reach borrowers within about three months.
     lab = lambda k: f"{v[k] / 100!r}*min(max((time-{tl!r})/{0.25 * YR!r},0),1)"
     rows = [
+        S("hra", f"{b['hra_pp'] / 100!r}*min(max((time-{T0 + YR * b['hra_year']!r})/{max(b['hra_ramp'], 0.05) * YR!r},0),1)"),   # change of the deduction rate (decimal)
+        # the same change as the price channel sees it: like a change of the new-loan rate, it reaches the book-average rate that
+        # drives the netlist's rate channel only as loans reprice (measured 7 Dec 2026: the book coupon moves 10% of a rate shock
+        # a year, half after 5 years). A first-order lag with the same half-time (5 yr, tau = 5/ln 2 = 7.2 yr; a linear ramp gave
+        # a kink in the price when it ended). So 1 pp lower net rate via the deduction moves the price about as 1 pp via the
+        # mortgage rate (DNB 2023: prices follow borrowing capacity, elasticity ~1, and the deduction enters borrowing capacity
+        # as the rate does). The households' own cash flow on existing loans is not in the model.
+        S("hra_p", f"idt((I(bk_hra)-I(bk_hra_p))/{5.0 / math.log(2) * YR!r})"),
         S("dsh", f"{rate_shock(b, 0.25)!r}*u(time-{ts!r})+{b['par_pp'] / 100!r}*u(time-{tp!r})"),                # rate shock: short end (3 months)
         S("dlg", f"{rate_shock(b, 30.0)!r}*u(time-{ts!r})+{b['par_pp'] / 100!r}*u(time-{tp!r})"),                # rate shock: 30-year point (mortgages)
         S("d10", f"{rate_shock(b, 10.0)!r}*u(time-{ts!r})+{b['par_pp'] / 100!r}*u(time-{tp!r})"),                # rate shock: 10-year point (firm loans)
@@ -419,8 +449,15 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("nsfr", "I(bk_asf)/I(bk_rsf)"),
         S("nsfr_err", f"{g('nsfr_ref')}+{lab('ceo_nsfr_pp')}-I(bk_nsfr)"),   # target: ALCO start value + the CEO's change
         S("t1_err", f"{g('t1_ref')}+{lab('ceo_t1_pp')}-I(bk_t1)"),
-        S("ftp", f"{g('ftp0')}+{on}*({g('Kp_ftp')}*I(bk_nsfr_err)+{g('Ki_ftp')}*idt(I(bk_nsfr_err))/{YR})"),
-        S("s", f"{g('s0')}+{on}*({g('Kp_s')}*I(bk_t1_err)+{g('Ki_s')}*idt(I(bk_t1_err))/{YR})"),
+        *([S("ftp", f"{g('ftp0')}+{on}*({g('Kp_ftp')}*I(bk_nsfr_err)+{g('Ki_ftp')}*idt(I(bk_nsfr_err))/{YR})"),
+           S("s", f"{g('s0')}+{on}*({g('Kp_s')}*I(bk_t1_err)+{g('Ki_s')}*idt(I(bk_t1_err))/{YR})")] if not b["desk_nii"] else [
+           # NII desk (see desk_nii in BANK_DEFAULTS): the NII target, raised while Tier 1 is below its floor
+           S("t1_short", f"max({b['t1_floor_pct'] / 100!r}-I(bk_t1),0)"),
+           S("nsfr_short", f"max({b['nsfr_floor_pct'] / 100!r}-I(bk_nsfr),0)"),
+           S("nii_ref", f"{e['nii0']!r}*(1+{lab('alco_nii_pct')}+{g('Kc_t1')}*I(bk_t1_short))"),
+           S("nii_err", f"(I(bk_nii_ref)-I(bk_nii))/{e['nii0']!r}"),
+           S("ftp", f"{g('ftp0')}+{on}*{g('Kc_nsfr')}*I(bk_nsfr_short)"),
+           S("s", f"{g('s0')}+{on}*({g('Kp_nii')}*I(bk_nii_err)+{g('Ki_nii')}*idt(I(bk_nii_err))/{YR})")]),
         # Treasury: the funding cost (FTP) per maturity = the desk's FTP + the move of the risk-free curve at that maturity,
         # read at the interbank port. With the desk off the move passes one to one.
         S("ftp30", f"I(bk_ftp)+I(bk_rfr30)-{v['r_mkt'] + v['tp30']!r}"),
@@ -437,7 +474,7 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         # the competitor's effective share of new loans and resets: the loyal keep the start shares, the rest choose by the gap
         S("sce", f"{g('competitor')}*({g('comp_loyal')}*{e['c0']!r}+(1-{g('comp_loyal')})*I(bk_sc))"),
         S("rnew", "(1-I(bk_sce))*I(bk_rm)+I(bk_sce)*I(bk_rmc)"),
-        S("lti", f"{g('lti0')}*{_annuity('I(bk_rnew)')}/{_annuity(repr(e['rmavg0']))}/I(bk_P)"),
+        S("lti", f"{g('lti0')}*{_annuity('I(bk_rnew)*(1-I(bk_hra))')}/{_annuity(repr(e['rmavg0']))}/I(bk_P)"),   # net of the deduction change
         S("lnew", f"-{g('soft')}*ln(exp(-{g('ltv_cap')}/{g('soft')})+exp(-I(bk_lti)/{g('soft')}))"),
         *_ladder(b, e, g, S),
         *_ladder(b, e, g, S, "c"),
@@ -495,7 +532,7 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("nii", f"I(bk_rmb)*I(bk_M)+I(bk_rf)*I(bk_Lf)-I(bk_rs)*I(bk_Dep)-I(bk_ib_int)"),
         f"B§Net_interest 0 0 I=I(bk_nii)-{g('loss_uw')}*I(bk_uw)*I(bk_M)-{crisis_loss(b)!r}*I(bk_shape)*(I(bk_M)+I(bk_Lf))-{g('pay0')}*I(bk_E)/{g('E0')}",  # drawn: NII
         S("E", f"{g('E0')}+idt(I(Net_interest))/{YR}"),                     # drawn: Equity (capacitor)
-        S("rate", f"0.01033+{fb}*{g('k_rate')}*(I(bk_rmavg)-{e['rmavg0']!r})/{YR}"),   # what the housing market pays (avg over the banks)
+        S("rate", f"0.01033+{g('k_rate')}*({fb}*(I(bk_rmavg)-{e['rmavg0']!r})-I(bk_hra_p)*I(bk_rmavg))/{YR}"),   # what the housing market pays (avg over the banks)
     ]
     return rows, e
 
@@ -555,7 +592,7 @@ SIGNALS = {  # output name: (trace, scale)
     "mortgage_rate_pct": ("I(Bk_rm)", 100), "savings_rate_pct": ("I(Bk_rs)", 100), "ftp_pct": ("I(Bk_ftp)", 100),
     "spread_pct": ("I(Bk_s)", 100), "wholesale_funding": ("I(Bk_w)", 1), "deposits": ("I(Bk_dep)", 1),
     "equity": ("I(Bk_e)", 1), "new_lending": ("I(Mortgages)", YR), "firm_lending": ("I(L7)", 1),
-    "savings_interest": ("I(L15)", 1), "subsidy": ("I(Gov_step)", 1), "subsidy_hist": ("I(Owner_occupied_subsidies)", 1), "crisis": ("I(Bk_shape)", 100), "covid": ("covid", 1),
+    "savings_interest": ("I(L15)", 1), "subsidy": ("I(Gov_step)", 1), "hra_change_pp": ("I(Bk_hra)", 100), "subsidy_hist": ("I(Owner_occupied_subsidies)", 1), "crisis": ("I(Bk_shape)", 100), "covid": ("covid", 1),
     # competitor bank (B3; zero while it is off)
     "comp_share_pct": ("I(Bk_sharec)", 100), "comp_tier1_pct": ("I(Bk_t1c)", 100), "comp_nsfr_pct": ("I(Bk_nsfrc)", 100), "comp_ltd_pct": ("I(Bk_ltdc)", 100),
     "comp_book": ("I(Bk_mc)", 1), "comp_firm_loans": ("I(Bk_lfc)", 1), "comp_firm_rate_pct": ("I(Bk_rfc)", 100), "comp_firm_share_pct": ("I(Bk_sf)", 100), "comp_deposits": ("I(Bk_depc)", 1), "comp_savings_rate_pct": ("I(Bk_rsc)", 100),
@@ -604,7 +641,7 @@ def simulate(overrides: dict | None = None, alm_on: bool = True, housing_feedbac
         except ValueError:  # a run that breaks down has non-finite values; the canvas then shows no values
             run_result = None
         if run_result:  # ratios and rates in percent on the canvas (Tier 1 16.3, not 0.163); r = the Tier 1 target
-            for k in ("I(Bk_t1)", "I(Bk_ltf)", "I(Bk_rm)", "I(Bk_rs)", "I(Bk_ftp)", "I(Bk_s)", "I(Bk_uw)", "I(Bk_ltv)", "I(Bk_ltf_err)", "I(Bk_t1_err)", "I(Bk_rate)", "I(Bk_nsfr)", "I(Bk_nsfr_err)", "I(Bk_t1c)", "I(Bk_nsfrc)", "I(Bk_ltdc)", "I(Bk_sharec)", "I(Bk_rmc)", "I(Bk_rsc)", "I(Bk_rfc)", "I(Bk_ftpc)", "I(Bk_nsfrc_err)", "I(Bk_sf)", "I(Bk_rmk)", "I(Bk_rf)", "I(Bk_ftp30)", "I(Bk_ftp10)", "I(Bk_ftp_on)", "I(Bk_rfr10)", "I(Bk_rfr30)"):
+            for k in ("I(Bk_t1)", "I(Bk_ltf)", "I(Bk_rm)", "I(Bk_rs)", "I(Bk_ftp)", "I(Bk_s)", "I(Bk_uw)", "I(Bk_ltv)", "I(Bk_ltf_err)", "I(Bk_t1_err)", "I(Bk_rate)", "I(Bk_nsfr)", "I(Bk_nsfr_err)", "I(Bk_t1c)", "I(Bk_nsfrc)", "I(Bk_ltdc)", "I(Bk_sharec)", "I(Bk_rmc)", "I(Bk_rsc)", "I(Bk_rfc)", "I(Bk_ftpc)", "I(Bk_nsfrc_err)", "I(Bk_sf)", "I(Bk_rmk)", "I(Bk_rf)", "I(Bk_ftp30)", "I(Bk_ftp10)", "I(Bk_ftp_on)", "I(Bk_rfr10)", "I(Bk_rfr30)", "I(Bk_hra)"):
                 if k in run_result["traces"]:
                     # from the raw solver output, not from the 4-decimal traces: a ratio of 0.2001 x 100 moved in steps
                     # of 0.01 pp, a staircase in small moves (competitor's market share, 27 Nov 2026)
@@ -626,6 +663,11 @@ def simulate(overrides: dict | None = None, alm_on: bool = True, housing_feedbac
             tt = run_result["traces"]
             tt["Bank_target_ltd"] = [round(100 * e["ltf_ref"], 4)] * len(run_result["year"])
             tt["Bank_target_nsfr"] = [round(100 * e["nsfr_ref"] + b["ceo_nsfr_pp"] * a, 4) for a in after]
+            tt["Comp_target_nsfr"] = [round(100 * e["nsfrc_ref"], 4)] * len(run_result["year"])   # its FTP loop's reference (4 Dec 2026: target line in the plot)
+            if b["desk_nii"]:  # NII desk (4 Dec 2026): the NII target (raised while Tier 1 is below its floor); Tier 1 and NSFR plots show the floors
+                tt["Bank_target_nii"] = [round(float(x), 4) for x in np.interp(yrs0, tr["time"] / YR, np.nan_to_num(tr["I(Bk_nii_ref)"]))]
+                tt["Bank_target_t1"] = [b["t1_floor_pct"]] * len(run_result["year"])
+                tt["Bank_target_nsfr"] = [b["nsfr_floor_pct"]] * len(run_result["year"])
             if "I(Bk_nsfr_err)" in tt:
                 tt["Bank_dev_nsfr"] = list(tt["I(Bk_nsfr_err)"])
             # ALM Reporting (25 Nov 2026): the statements on the canvas's own time grid, read by the Play cursor
@@ -711,10 +753,10 @@ def _portfolio(tr: dict, b: dict, grid: np.ndarray, t: np.ndarray, valid: np.nda
 RANGES = {"funding_cut": (0.0, 1.0), "premium_pp": (0.0, 4.0), "k_rate": (1.0, 900.0),
           "Kp_ftp": (0.0, 1.0), "Ki_ftp": (0.0, 1.0), "Kp_s": (0.0, 3.0), "Ki_s": (0.0, 3.0),
           "uw_mobility": (0.0, 0.5), "theta0": (0.03, 0.10), "sigma_ltv": (0.25, 0.6),
-          "gov_step": (-20.0, 20.0), "gov_year": (1.0, 25.0), "covid_scale": (0.0, 2.0), "hist_subsidy": (0.0, 10.0),
+          "gov_step": (-20.0, 20.0), "gov_year": (1.0, 25.0), "hra_pp": (-52.0, 52.0), "hra_year": (1.0, 25.0), "hra_ramp": (0.0, 10.0), "covid_scale": (0.0, 2.0), "hist_subsidy": (0.0, 10.0),
           "credit_supply": (0.0, 1.5), "k_credit": (0.0, 400.0), "eta_firm": (0.0, 0.30),
           "step_rm_pp": (-2.0, 2.0), "step_rs_pp": (-2.0, 2.0), "step_rf_pp": (-2.0, 2.0), "comp_rm_pp": (-2.0, 2.0), "comp_rs_pp": (-2.0, 2.0), "step_year": (1.0, 25.0), "ceo_t1_pp": (-4.0, 4.0), "ceo_nsfr_pp": (-30.0, 30.0), "ceo_c_t1_pp": (-4.0, 4.0), "T_fix": (3.0, 30.0), "comp_rf_pp": (-2.0, 2.0), "comp_Lf0": (0.0, 40.0), "fixed_book": (0.0, 1.0), "pre_port": (0.0, 1.0), "pre_beta": (0.0, 5.0),
-          "competitor": (0.0, 1.0), "shock_scen": (0.0, 6.0), "par_pp": (-3.0, 3.0), "par_year": (0.0, 25.0), "income_hist": (0.0, 2.0), "shock_year": (1.0, 25.0), "comp_desk": (0.0, 1.0), "Kp_c": (0.0, 3.0), "Ki_c": (0.0, 3.0), "Kp_ftp_c": (0.0, 1.0), "Ki_ftp_c": (0.0, 1.0), "comp_t1_target_pct": (0.0, 14.0), "comp_gap_pp": (0.0, 1.0), "comp_share_per_pp": (0.0, 3.0), "comp_loyal": (0.0, 1.0), "loss_crisis": (0.0, 0.02)}
+          "competitor": (0.0, 1.0), "shock_scen": (0.0, 6.0), "par_pp": (-3.0, 3.0), "par_year": (0.0, 25.0), "income_hist": (0.0, 2.0), "shock_year": (1.0, 25.0), "comp_desk": (0.0, 1.0), "Kp_c": (0.0, 3.0), "Ki_c": (0.0, 3.0), "Kp_ftp_c": (0.0, 1.0), "Ki_ftp_c": (0.0, 1.0), "comp_t1_target_pct": (0.0, 14.0), "comp_gap_pp": (0.0, 1.0), "comp_share_per_pp": (0.0, 3.0), "comp_loyal": (0.0, 1.0), "loss_crisis": (0.0, 0.02), "desk_nii": (0.0, 1.0), "Kp_nii": (0.0, 0.2), "Ki_nii": (0.0, 0.2), "alco_nii_pct": (-30.0, 30.0), "t1_floor_pct": (6.0, 20.0), "nsfr_floor_pct": (100.0, 150.0), "Kc_t1": (0.0, 50.0), "Kc_nsfr": (0.0, 2.0)}
 
 
 @lru_cache(maxsize=256)

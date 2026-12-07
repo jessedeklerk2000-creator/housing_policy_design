@@ -18,7 +18,7 @@ res.panel0 = await page.locator('.port-panel .lab-story').innerText();
 res.freq = await page.locator('.port-panel figcaption, .port-panel .chart').count();
 await page.screenshot({ path: `${out}/portfolio_canvas.png` });
 // CEO: mortgage rate -1 pp
-await page.getByRole('button', { name: 'Expand CEO' }).first().click(); await page.waitForTimeout(800);
+await page.getByRole('button', { name: 'Expand ALCO' }).first().click();  /* ALCO (4 Dec 2026) */ await page.waitForTimeout(800);
 for (let i = 0; i < 4; i++) { await page.getByRole('button', { name: 'Mortgage rate lower' }).first().click(); await page.waitForTimeout(150); }
 // staged until Build (2 Dec 2026): Play is disabled while the change is not built
 res.playDisabledBeforeBuild = await page.getByRole('button', { name: 'Play through time' }).isDisabled();

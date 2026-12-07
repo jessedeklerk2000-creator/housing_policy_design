@@ -16,6 +16,7 @@ import { BankStatements } from './BankStatements';
 import { BankBusView } from './BankBusView';
 import { SotLab, type LabRun } from './SotLab';
 import { PortfolioLab, CoupledView, useCoupled } from './PortfolioLab';
+import { LiquidityLab } from './LiquidityLab';
 import { ResponseView, type Run } from './ResponseCharts';
 import { BANK_TOUR } from './BankTour';
 import type { Design } from './Analysis';
@@ -32,10 +33,10 @@ interface BankRun {
 }
 
 // Defaults = bank_netlist.BANK_DEFAULTS (demo choices). Ranges = bank_netlist.RANGES.
-const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 0, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 300, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2 };
+const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 0, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 110, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, hra_pp: 0, hra_year: 5, hra_ramp: 1, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2, desk_nii: 0, alco_nii_pct: 0, t1_floor_pct: 12, nsfr_floor_pct: 115, Kp_nii: 0.1, Ki_nii: 0.1 };
 type Params = typeof DEF;
 type Key = keyof Params;
-const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], Kp_ftp_c: [0, 1], Ki_ftp_c: [0, 1], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 2] };
+const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], Kp_ftp_c: [0, 1], Ki_ftp_c: [0, 1], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], hra_pp: [-37, 15], hra_year: [1, 25], hra_ramp: [0, 10], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 2], desk_nii: [0, 1], alco_nii_pct: [-30, 30], t1_floor_pct: [6, 20], nsfr_floor_pct: [100, 150], Kp_nii: [0, 0.2], Ki_nii: [0, 0.2] };
 // income_hist is always sent: the backend's own default is 0 (flat income), so a default-valued 1 or 2 never reached it (2 Dec 2026)
 const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => k === 'income_hist' || k === 'comp_desk' || Math.abs(p[k] - DEF[k]) > 1e-9)  /* comp_desk: its default (0) differs from the backend's (4 Dec 2026) */.map(k => [k, p[k]]));
 const YEAR0 = 1996.46;  // calendar year of run year 0 (scenario.YEAR_AT_RAW_ZERO)
@@ -52,7 +53,7 @@ const pct = (v: number, d = 1) => `${v < 0 ? '−' : v > 0 ? '+' : ''}${Math.abs
 const f = (v: number | null | undefined, d = 1) => v == null ? '–' : v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // the CEO's choices (Jesse, 30 Nov 2026: their effect in the side panel): the run without them is the baseline
-const CEO_KEYS = ['ceo_t1_pp', 'ceo_nsfr_pp', 'ceo_c_t1_pp', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] as const;
+const CEO_KEYS = ['ceo_t1_pp', 'ceo_nsfr_pp', 'alco_nii_pct', 'ceo_c_t1_pp', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] as const;
 function useRun(p: Params, alm: boolean, fb: boolean, cmp: Compare) {
   const [now, setNow] = useState<BankRun | null>(null), [other, setOther] = useState<BankRun | null>(null), [ceoBase, setCeoBase] = useState<BankRun | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -153,11 +154,16 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
       <p className="muted small">Here the government does not control: its owner-occupied subsidy is a change the desk has to live with. The historical path of the main model, plus an optional step.</p>
       <Knob label="Historical subsidy" hint="The owner-occupied subsidy path of the main model; 0 switches it off." value={p.hist_subsidy} k="hist_subsidy" step={0.5} format={x => `× ${f(x, 1)}`} set={set}/>
       <Knob label="Subsidy change" hint="Step in the owner-occupied subsidy (model units)." value={p.gov_step} k="gov_step" step={1} format={x => `${x > 0 ? '+' : ''}${f(x, 0)}`} set={set}/>
-      <Knob label="From" hint="When the step starts (half a year to build up)." value={p.gov_year} k="gov_year" step={0.5} format={x => (YEAR0 + x).toFixed(1)} set={set}/></>;
+      <Knob label="From" hint="When the step starts (half a year to build up)." value={p.gov_year} k="gov_year" step={0.5} format={x => (YEAR0 + x).toFixed(1)} set={set}/>
+      <h4>Mortgage interest deduction</h4>
+      <p className="muted small">The deduction lowers what owners pay after tax: net rate = mortgage rate × (1 − deduction rate). A lower deduction acts on house prices as a higher mortgage rate; the bank's own rate does not change, but it sees lower home values (higher loan-to-value, risk weights, losses) and less new lending. Runs in a calm economy (no crisis, no Covid, flat income, no historical subsidy), so what moves is the deduction's effect alone.</p>
+      <Knob label="Deduction rate" hint="Today's maximum is 37%. History: 52% until 2013, cut by 0.5 pp a year from 2014 and 3 pp a year from 2020 to 37.05% in 2023. 0% = abolished." value={p.hra_pp} k="hra_pp" step={1} format={x => `${f(37 + x, 0)}%${x ? ` (${x > 0 ? '+' : ''}${f(x, 0)} pp)` : ''}`} set={set}/>
+      {p.hra_pp !== 0 && <><Knob label="From" hint="When the change starts." value={p.hra_year} k="hra_year" step={0.5} format={x => (YEAR0 + x).toFixed(1)} set={set}/>
+      <Knob label="Phased in over" hint="0 = at once; the real cut from 52% to 37% took ten years." value={p.hra_ramp} k="hra_ramp" step={1} format={x => `${f(x, 0)} yr`} set={set}/></>}</>;
     default: return <><p className="eyebrow">System</p><h3>Economy</h3>
       <p className="muted small">The housing netlist of the rest of the site (a separate copy) with the bank added. The desk's mortgage rate replaces its fixed interest-rate input; the savings rate drives its savings interest.</p>
       <Toggle label="Mortgage rate reaches the housing market" on={fb} set={setFb}/>
-      <Knob label="Strength of the rate channel" hint="Multiplies the netlist's own rate effect (×1: +1 pp gives only −0.1%). 300 is the demo default." value={p.k_rate} k="k_rate" step={1} format={x => `× ${f(x, 0)}`} set={set}/>
+      <Knob label="Strength of the rate channel" hint="Multiplies the netlist's own rate effect (×1: +1 pp gives only −0.1%). 110: +2.5 pp mortgage rate gives about −14% house price after five years, as DNB Analysis 'Borrowing capacity and house prices' (2023) finds." value={p.k_rate} k="k_rate" step={1} format={x => `× ${f(x, 0)}`} set={set}/>
       <Knob label="Strength of the credit channel" hint="How much tighter lending lowers house prices. 110: 0.75% lower price per 1% less mortgage debt in the long run, as DNB Occasional Studies 13-2 (2015) finds for a lower LTV limit." value={p.k_credit} k="k_credit" step={5} format={x => f(x, 0)} set={set}/>
       <Knob label="Owners that move per year" hint="Movers repay and borrow again at today's value." value={p.theta0} k="theta0" step={0.005} format={x => `${f(x * 100, 1)}%`} set={set}/>
       <Knob label="Underwater owners move less" hint="ESB 2017: 22% less." value={p.uw_mobility} k="uw_mobility" step={0.01} format={x => `${Math.round(x * 100)}% less`} set={set}/>
@@ -181,7 +187,7 @@ function LiveDesk({ p, alm }: { p: Params; alm: boolean }) { return <DeskBoard K
 // endogenous mortgage book (was I§Mortgages), deposits and equity (capacitors with their behavioural sources) and the
 // Tier 1 and loans/funding read-outs. Positions are in the free part of the bank layout (1100 x 700), Claude's choice.
 const RENAME: Record<string, { name: string; type?: string; role: string; trace?: string }> = {
-  'Interest_Rates': { name: 'B§Mortgage_rate_ALM', type: 'bi2', role: 'Netlist: B§Mortgage_rate_ALM (on the nodes of the old fixed Interest_Rates input), I = 0.01033 + 300·(mortgage rate − 3.7%)/6. Turns u₁, the mortgage rate from the ALM Desk (FTP + spread/2, shown here in %), into the netlist\'s interest input; the mortgage interest reads it.', trace: 'I(Bk_rm)' },
+  'Interest_Rates': { name: 'B§Mortgage_rate_ALM', type: 'bi2', role: 'Netlist: B§Mortgage_rate_ALM (on the nodes of the old fixed Interest_Rates input), I = 0.01033 + 110·(mortgage rate − 3.7% − Δdeduction × mortgage rate)/6 (110: DNB 2023, +2.5 pp → about −14% house price after five years). Turns u₁, the mortgage rate from the ALM Desk (FTP + spread/2, shown here in %), into the netlist\'s interest input; the mortgage interest reads it.', trace: 'I(Bk_rm)' },
   'I§Mortgages': { name: 'B§Mortgages', type: 'bi2', role: 'Netlist: B§Mortgages (replaces the outside input I§Mortgages), I = (θ·V·ℓ − θ·M − M/60)/6. New mortgages: movers repay and borrow again at today\'s house value, within LTV and LTI limits; the netlist\'s Mortgage_debt integrates it.' },
   'B2': { name: 'B2', role: 'Netlist: B2, I = 5 × savings rate / 1.5%. The savings interest follows u₂, the savings rate from the ALM Desk (FTP − spread/2).' },
   'B§Mortgage_interest': { name: 'B§Mortgage_interest', role: 'Netlist: B§Mortgage_interest, I = I(Mortgage_debt) × I(Mortgage_rate_ALM): mortgage debt × the rate from the ALM Desk.' },
@@ -242,7 +248,7 @@ export function BankMode() {
   // open loop by default (4 Dec 2026, Jesse)
   const [alm, setAlm] = useState(false), [fb, setFb] = useState(true), [cmp, setCmp] = useState<Compare>('off');
   const [scen, setScen] = useState(false), [side, setSide] = useState(false), [busSlot, setBusSlot] = useState<HTMLElement | null>(null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null), [lab, setLab] = useState(false), [plab, setPlab] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null), [lab, setLab] = useState(false), [plab, setPlab] = useState(false), [llab, setLlab] = useState(false);
   // welcome pop-up on every visit (Jesse, 30 Nov 2026), as the government mode's; ?welcome=0 skips it (the browser checks)
   const [welcome, setWelcome] = useState(() => new URLSearchParams(location.search).get('welcome') !== '0');
   useEffect(() => { setSlot(document.getElementById('bank-top-slot'));
@@ -257,9 +263,13 @@ export function BankMode() {
   // brings them back, and switching a crisis on clears the shock.
   const CRISIS = { covid_scale: 0, funding_cut: 0, premium_pp: 0, income_hist: 0 };  // and a calm (stable) income path
   const set = (k: Key, v: number) => setP(x => {
+    // the mortgage interest deduction (7 Dec 2026) also runs in a calm economy, so its effect on the bank books is its own
+    // and without the historical subsidy path, which would move the price by itself
+    if (k === 'hra_pp') return v !== 0 ? { ...x, ...CRISIS, hist_subsidy: 0, hra_pp: v }
+      : { ...x, hra_pp: 0, hist_subsidy: DEF.hist_subsidy, ...(x.shock_scen > 0 ? {} : { covid_scale: DEF.covid_scale, funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, income_hist: DEF.income_hist }) };
     if (k === 'shock_scen') return v > 0 ? { ...x, ...CRISIS, shock_scen: v }
       : { ...x, shock_scen: 0, covid_scale: DEF.covid_scale, funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, income_hist: DEF.income_hist };
-    if ((k === 'covid_scale' || k === 'funding_cut' || k === 'premium_pp' || k === 'income_hist') && v > 0) return { ...x, [k]: v, shock_scen: 0 };
+    if ((k === 'covid_scale' || k === 'funding_cut' || k === 'premium_pp' || k === 'income_hist') && v > 0) return { ...x, [k]: v, shock_scen: 0, hra_pp: 0 };
     return { ...x, [k]: v }; });
   // The story for the demo (Jesse, 26 Nov 2026): 1 Covid and the financial crisis on My Bank; 2 the same shocks with a
   // competitor (its own, more aggressive desk); 3 the Supervisory Outlier Test (no Covid, no crisis; a rate shock).
@@ -338,8 +348,9 @@ export function BankMode() {
       <button role="tab" aria-selected={view === 'loop'} className={view === 'loop' ? 'on' : ''} onClick={() => setView('loop')}>Control-loop view</button>
     </div>}
     {view === 'bus' && <div ref={setBusSlot} className="bus-tools-slot"/>}
-    <button className={lab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={lab} onClick={() => { setPlab(false); setLab(v => !v); }}>SOT lab</button>
-    <button className={plab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={plab} onClick={() => { setLab(false); setPlab(v => !v); }}>Portfolio lab</button>
+    <button className={lab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={lab} onClick={() => { setPlab(false); setLlab(false); setLab(v => !v); }}>SOT lab</button>
+    <button className={plab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={plab} onClick={() => { setLab(false); setLlab(false); setPlab(v => !v); }}>Portfolio lab</button>
+    <button className={llab ? 'primary small lab-open' : 'secondary small lab-open'} aria-pressed={llab} onClick={() => { setLab(false); setPlab(false); setLlab(v => !v); }}>Liquidity lab</button>
     {busy && <LoaderCircle className="spin" size={16} aria-label="Running"/>}
   </>, slot);
   return <div className="bank-mode full">
@@ -350,9 +361,10 @@ export function BankMode() {
     <div className="bank-main">
     {lab && <SotLab onClose={() => setLab(false)} onCanvas={toCanvas}/>}
     {plab && <PortfolioLab onClose={() => setPlab(false)}/>}
+    {llab && <LiquidityLab onClose={() => setLlab(false)}/>}
     {welcome && <div className="backdrop" role="dialog" aria-modal="true" aria-label="Welcome"><div className="modal bank-welcome">
       <p className="eyebrow">ALM Lab</p><h2>Two banks and the housing market, as one circuit</h2>
-      <p>See how a bank’s ALM desk steers its rates to keep its capital and funding on target, what its CEO can choose, and what happens when a competitor moves or a regulatory rate shock hits.</p>
+      <p>See how a bank’s ALM desk steers its rates to keep its capital and funding on target, what its ALCO can choose, and what happens when a competitor moves or a regulatory rate shock hits.</p>
       <div className="welcome-actions"><button className="primary" onClick={() => { setWelcome(false); setStory(1); }}>Start the guided tour</button>
         <button className="ghost" onClick={() => setWelcome(false)}>Explore on my own</button></div></div></div>}
     {error && <p className="notice bad">{error}</p>}
@@ -369,13 +381,13 @@ export function BankMode() {
     {side ? <aside className="inspector bank-side" aria-label="Results"><button className="dock-toggle" aria-label="Collapse panel" title="Collapse panel" onClick={() => setSide(false)}><Minus size={14}/></button>
     {pfVal != null && <section className="panel port-panel"><p className="eyebrow">Treasury · Mortgage portfolio {cbusy && <LoaderCircle className="spin" size={13} aria-label="Valuing"/>}</p>
       <h3>Valued with the housing market · {(YEAR0 + pfVal).toFixed(1)}</h3>
-      <p className="muted small">Today’s book (at the canvas cursor) runs off along the model’s own future: the canvas scenario, including the CEO’s choices, with a parallel rate move of −2 … +2 pp added at the cursor. Route 1: the simulated moves. Route 2: the small-signal transfer function at s = r. About 7 s per half year of cursor; demo prepayment values.</p>
+      <p className="muted small">Today’s book (at the canvas cursor) runs off along the model’s own future: the canvas scenario, including the ALCO’s choices, with a parallel rate move of −2 … +2 pp added at the cursor. Route 1: the simulated moves. Route 2: the small-signal transfer function at s = r. About 7 s per half year of cursor; demo prepayment values.</p>
       {cerr && <p className="notice bad">{cerr}</p>}
       {cp ? <>{cp.beyond_run_years > 0 && <p className="muted small">The run ends in {(YEAR0 + 29).toFixed(0)}: the last {cp.beyond_run_years.toFixed(1)} years of the run-off hold the rates and moving rate of that year.</p>}
         <CoupledView cp={cp} loop={alm ? 'closed' : 'open'}/></> : <p className="muted">{cbusy ? 'Valuing (about 7 seconds)…' : ''}</p>}
     </section>}
-    {ceoBase && now && <section className="panel ceo-effect"><p className="eyebrow">Effect of the CEO’s choices</p>
-      <p className="muted small">The run with the CEO’s choices minus the same run without them; year 0 is the decision year ({(YEAR0 + p.step_year).toFixed(1)}).</p>
+    {ceoBase && now && <section className="panel ceo-effect"><p className="eyebrow">Effect of the ALCO’s choices</p>
+      <p className="muted small">The run with the ALCO’s choices minus the same run without them; year 0 is the decision year ({(YEAR0 + p.step_year).toFixed(1)}).</p>
       <ResponseView main={{ base: ceoBase as unknown as Run, step: now as unknown as Run }} compIn={p.competitor > 0} t0={p.step_year} compact/></section>}
     {sentence && <p className="bank-sentence">{sentence}</p>}
       {charts && now && <section className="panel">

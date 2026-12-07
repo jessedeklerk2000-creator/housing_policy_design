@@ -69,7 +69,7 @@ export function SotLab({ onClose, onCanvas }: { onClose: () => void; onCanvas?: 
           <li>Each rate follows the shock at its own maturity: savings at the short end (half of the move passes on), firm loans at 10 years, mortgages at 30 years.</li>
           <li>Savers move 5.4% of deposits per pp the savings rate falls behind the alternatives, over about a year (Drechsler, Savov &amp; Schnabl 2017, US data).</li>
           <li>My Bank’s mortgage book has 10 vintages with a 10-year fixed rate: its income follows a rate move one vintage at a time (and faster through refinancing; see the Portfolio lab). The competitor’s book still reprices at once.</li>
-          <li>The strength of the rate channel to house prices (× 300) is a demo choice.</li>
+          <li>The strength of the rate channel to house prices (× 110) is calibrated to DNB (2023): +2.5 pp mortgage rate gives about −14% house price after five years.</li>
         </ul></details>
       </aside>
       <section className="lab-results">

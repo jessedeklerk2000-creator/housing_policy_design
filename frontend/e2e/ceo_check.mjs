@@ -8,7 +8,7 @@ await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitFo
 await page.getByRole('button', { name: 'Guided tour' }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: /^Step 6:/ }).click(); await page.waitForTimeout(800); await page.getByRole('button', { name: 'Leave the tour' }).click();  /* tour step 4: the competitor in the circuit */ await page.waitForTimeout(7000);
 await page.getByRole('button', { name: 'Expand My Bank' }).click().catch(() => {}); await page.waitForTimeout(1500);
 const res = {};
-await page.getByRole('button', { name: 'Expand CEO' }).first().click(); await page.waitForTimeout(800);
+await page.getByRole('button', { name: 'Expand Treasury' }).first().click(); await page.waitForTimeout(1000); await page.getByRole('button', { name: 'Expand ALCO' }).first().click();  /* ALCO (4 Dec 2026) */ await page.waitForTimeout(800);
 res.panel = await page.locator('.ceo-panel').count();
 const t1row = page.locator('.ceo-panel .ceo-row').filter({ hasText: 'Tier 1 target' }).first();
 const before = await t1row.innerText();
@@ -22,7 +22,7 @@ await page.screenshot({ path: `${out}/ceo_me.png` });
 // the feedback switch on the e line: open the competitor's loop, its desk turns grey
 await page.locator('.fb-switch').last().dispatchEvent('click'); await page.waitForTimeout(8000);
 res.deskOpen = await page.locator('.desk-open').count();
-{ const b = page.getByRole('button', { name: 'Expand CEO' }); if (await b.count() > 1 || !(await page.locator('.ceo-panel').count() > 1)) await b.last().click(); }  /* step 6 may open the competitor's CEO itself (3 Dec 2026) */ await page.waitForTimeout(800);
+{ if (!(await page.locator('.ceo-panel').count() > 1)) { const t = page.getByRole('button', { name: 'Expand Treasury' }); if (await t.count()) { await t.last().click(); await page.waitForTimeout(1000); } const b = page.getByRole('button', { name: 'Expand ALCO' }); if (await b.count()) await b.last().click(); } }  /* step 6 may open the competitor's CEO itself (3 Dec 2026) */ await page.waitForTimeout(800);
 res.panels = await page.locator('.ceo-panel').count();
 await page.screenshot({ path: `${out}/ceo_comp.png` });
 if (res.panel < 1 || !res.t1[1].includes('+1.00') || res.shocksOff !== 'true' || res.crisisArrow || res.panels !== 2 || res.deskOpen !== 1) fail.push(res);

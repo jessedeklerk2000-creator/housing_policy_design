@@ -7,7 +7,7 @@ await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitFo
 const slider = page.locator('input[type=range]').first(), res = {};
 res.before = await slider.inputValue();
 await page.getByRole('button', { name: 'Expand My Bank' }).first().click(); await page.waitForTimeout(1000);
-await page.getByRole('button', { name: 'Expand CEO' }).first().click(); await page.waitForTimeout(800);
+await page.getByRole('button', { name: 'Expand Treasury' }).first().click(); await page.waitForTimeout(1000); await page.getByRole('button', { name: 'Expand ALCO' }).first().click();  /* the CEO panel moved into the ALCO (4 Dec 2026) */ await page.waitForTimeout(800);
 await page.getByRole('button', { name: 'Mortgage rate lower' }).first().click(); await page.waitForTimeout(300);
 await page.getByRole('button', { name: 'Build', exact: true }).first().click();
 await page.waitForTimeout(1000); await page.waitForFunction(() => !document.querySelector('[aria-label="Running"]'), null, { timeout: 120000 }); await page.waitForTimeout(800);

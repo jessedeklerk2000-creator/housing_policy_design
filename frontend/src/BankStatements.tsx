@@ -8,6 +8,7 @@ import type { Ledger } from './types';
 
 const TOTALS = new Set(['assets', 'liabilities', 'liab_equity', 'interest_income', 'interest_expense', 'nii', 'net_profit', 'retained', 'equity', 'tier1', 'nsfr', 'cf_operating', 'cf_financing', 'cf_net']);
 const CHECKS = new Set(['balance_check', 'equity_check', 'cf_check']);
+const TARGET: Record<string, string> = { tier1: 't1', nsfr: 'nsfr', nii: 'nii' };  // nii: only with the NII desk (My Bank)   // account -> the ALCO target trace (Bank_target_* / Comp_target_*)
 const MINUS: Record<string, string[]> = {
   nii: ['interest_expense'], net_profit: ['impairments'], retained: ['dividend'], retained_cum: ['dividend_cum'], balance_check: ['liab_equity'], equity_check: ['equity'], cf_check: ['reserves'],
 };
@@ -110,7 +111,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
           <b>{a.label}</b>{hasOther(id) && <button className={'stmt-cmp' + (compare || cmpK.has(k) ? ' on' : '')} aria-pressed={compare || cmpK.has(k)} title={`Show ${comp ? 'My Bank' : 'the competitor'} on the same plot`} aria-label={`Compare ${a.label} with ${comp ? 'My Bank' : 'the competitor'}`}
             onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setCmpK(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; }); }}>⇄ compare</button>}
           <button aria-label={`Close plot ${a.label}`} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); togglePlot(k); }}>×</button></div>
-        <StmtPlot y={s} at={at} years={result.year} unit={a.unit} label={a.label} min={a.minimum} y2={compare || cmpK.has(k) ? readTrace(result!, other + id) ?? undefined : undefined} names={comp ? ['Competitor', 'My Bank'] : ['My Bank', 'Competitor']}/></div>}</div>
+        <StmtPlot y={s} at={at} years={result.year} unit={a.unit} label={a.label} min={a.minimum} target={TARGET[id] ? readTrace(result!, (comp ? 'Comp_target_' : 'Bank_target_') + TARGET[id]) ?? undefined : undefined} targetLabel={!comp && id !== 'nii' && readTrace(result!, 'Bank_target_nii') ? 'floor' : 'target'} y2={compare || cmpK.has(k) ? readTrace(result!, other + id) ?? undefined : undefined} names={comp ? ['Competitor', 'My Bank'] : ['My Bank', 'Competitor']}/></div>}</div>
       {isOpen && <div className="stmt-drill">
         <div className="stmt-formula">{a.label} = {a.formula}</div>
         {(() => { const o = [...new Set(originsOf(id, L.accounts))]; return o.length ? <div className="stmt-origin"><b>From the model</b> (lit on the canvas): {o.map(i => <span key={i}>{ORIGIN[i][1]}</span>)}</div> : null; })()}
@@ -162,7 +163,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
 
 /** A line over the run with the Play cursor (clicked number on a statement). */
 // y2: the other bank's same account (compare); My Bank blue, the competitor amber, each in its own colour whichever box plots it
-export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number; y2?: (number | null)[]; names?: [string, string]; raw?: boolean }) {  // raw: two lines in their own units, never indexed (4 Dec 2026)
+export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw, target, targetLabel = 'target' }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number; y2?: (number | null)[]; names?: [string, string]; raw?: boolean; target?: (number | null)[]; targetLabel?: string }) {  // raw: two lines in their own units, never indexed (4 Dec 2026)
   // compare with very different levels (My Bank 126% against 41%): both as an index, start = 100, so both moves show (30 Nov 2026)
   const first = (a: number[]) => a.find(Number.isFinite) ?? NaN, raw1 = y.map(v => v ?? NaN), raw2 = y2?.map(v => v ?? NaN);
   const f1 = first(raw1), f2 = raw2 ? first(raw2) : NaN;
@@ -171,7 +172,11 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw }: { y
   const indexed = !raw && !!raw2 && Number.isFinite(f1) && Number.isFinite(f2) && f1 * f2 > 0;
   const W = 330, H = 96, pad = 6, ok = indexed ? raw1.map(v => 100 * v / f1) : raw1, ok2 = indexed ? raw2!.map(v => 100 * v / f2) : raw2, fin = [...ok, ...(ok2 ?? [])].filter(Number.isFinite);
   if (!fin.length) return null;
-  let lo = Math.min(...fin, ...(min !== undefined ? [min] : [])), hi = Math.max(...fin, ...(min !== undefined ? [min] : [])); { const mid = (lo + hi) / 2, minSpan = Math.max(0.01, 1e-3 * Math.abs(mid));  // a series at rest: solver noise (±0.0002) must not fill the card as steps (Jesse, 3 Dec 2026)
+  // the ALCO target as a dashed line instead of the regulatory minimum (Jesse, 4 Dec 2026: the minimum line squeezed the
+  // steering into a flat line); the minimum stays in the value colour and the source line. Not in compare (index) mode.
+  const tg = !ok2 && target ? target.map(v => v ?? NaN) : undefined, tgFin = tg?.filter(Number.isFinite) ?? [];
+  void min;
+  let lo = Math.min(...fin, ...tgFin), hi = Math.max(...fin, ...tgFin); { const mid = (lo + hi) / 2, minSpan = Math.max(0.01, 1e-3 * Math.abs(mid));  // a series at rest: solver noise (±0.0002) must not fill the card as steps (Jesse, 3 Dec 2026)
     if (hi - lo < minSpan) { lo = mid - minSpan / 2; hi = mid + minSpan / 2; } }
   // a minimum range of ±2.5% of the level (30 Nov 2026): a nearly flat line (0.92 to 0.93) no longer looks like a jump
   { const mid = (hi + lo) / 2, half = Math.max((hi - lo) / 2, 0.025 * Math.abs(mid)); lo = mid - half; hi = mid + half; }
@@ -182,7 +187,7 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw }: { y
   const f = (v: number) => Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
   return <div className="stmt-plot"><svg width={W} height={H} role="img" aria-label={`${label} over time`}>
     {lo < 0 && hi > 0 && <line x1={pad} x2={W - pad} y1={sy(0)} y2={sy(0)} stroke="#d5dbd8"/>}
-    {min !== undefined && <g><line x1={pad} x2={W - pad} y1={sy(min)} y2={sy(min)} stroke="#c0392b" strokeDasharray="4 3"/><text x={pad + 2} y={sy(min) - 3} className="mini-tick" fill="#c0392b">minimum {min}%</text></g>}
+    {tg && tgFin.length > 0 && <g><polyline fill="none" stroke="#8a948f" strokeWidth={1.5} strokeDasharray="5 3" points={pts(0, y.length, tg)}/><text x={pad + 2} y={sy(tg.find(Number.isFinite)!) - 3} className="mini-tick" fill="#6b746f">{targetLabel}</text></g>}
     {ok2 && <><polyline fill="none" stroke={c2} strokeOpacity={0.25} strokeWidth={2} points={pts(0, y.length, ok2)}/><polyline fill="none" stroke={c2} strokeWidth={2} points={pts(0, at + 1, ok2)}/>
       {Number.isFinite(ok2[at]) && <circle cx={sx(at)} cy={sy(ok2[at])} r={3.5} fill={c2}/>}</>}
     <polyline fill="none" style={{ stroke: c1 ?? "var(--plot, #3f9a1f)" }} strokeOpacity={0.25} strokeWidth={2} points={pts(0, y.length)}/>

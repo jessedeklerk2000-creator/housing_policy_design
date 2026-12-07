@@ -69,7 +69,7 @@ const HIST = ['covid_scale', 'funding_cut', 'premium_pp', 'income_hist', 'hist_s
 export type CompInfo = { desk: boolean; target: number; Kp: number; Ki: number; gap: number; rmStep: number; rsStep: number; stepYear: number };
 
 type Geo = ReturnType<typeof geometry>;
-type Inner = { bs: R; ops: R; tre: R; opsOpen: boolean; treOpen: boolean; circ: R | null; ceo: R; curve: R | null;
+type Inner = { bs: R; ops: R; tre: R; opsOpen: boolean; treOpen: boolean; circ: R | null; curve: R | null;
   t: null | { acc: R; sub: Record<string, R> | null; alco: R; sum: P; desk: R; accF: R; almF: R; port: R | null } };
 // Treasury level 2 (Accounting with its statements, ALCO, Σ, ALM Desk), for My Bank (pre '') and the competitor (pre 'c:')
 function treasuryLayout(tx: number, top: number, o: Open, sizes: Record<string, P>, pre: string, vb: P, dw: number) {
@@ -90,14 +90,14 @@ function treasuryLayout(tx: number, top: number, o: Open, sizes: Record<string, 
   // has its own ladder, 2 Dec 2026); the ALM column starts right of it
   const accF0: R = { x: acc.x - 20, y: acc.y - 36, w: acc.w + 40, h: acc.h + 56 };
   const po = !!o[pre + 'port'], port: R = { x: acc.x, y: accF0.y + accF0.h + 60, w: po ? 420 : 260, h: po ? HEAD + (pre ? 520 : 690) : 110 };  // tall enough for every row: its plot cards float outside (4 Dec 2026)
-  const c = Math.max(acc.x + acc.w, port ? port.x + port.w : 0) + 200, alco: R = { x: c, y: top + 40, w: 230, h: 90 }, sum: P = [c + 115, alco.y + alco.h + 90];
+  const c = Math.max(acc.x + acc.w, port ? port.x + port.w : 0) + 200, alco: R = alcoRect(c, top + 40, !!o[pre + 'alco'], pre ? 'comp' : 'me'), sum: P = [c + 115, alco.y + alco.h + 90];  // the ALCO opens into its choices (4 Dec 2026: the CEO's panel moved in)
   const desk: R = o[pre + 'desk'] ? { x: c, y: sum[1] + 80, w: dw, h: HEAD + 14 + (dw - 16) * vb[1] / vb[0] } : { x: c, y: sum[1] + 80, w: 230, h: 110 };
   const accF: R = { x: acc.x - 20, y: acc.y - 36, w: acc.w + 40, h: acc.h + 56 };
   const dr = Math.max(alco.x + alco.w, desk.x + desk.w), almF: R = { x: alco.x - 34, y: alco.y - HEAD - 24, w: dr + 34 - (alco.x - 34), h: desk.y + desk.h + 24 - (alco.y - HEAD - 24) };
   const low = port ? port.y + port.h : accF.y + accF.h;
   return { t: { acc, sub, alco, sum, desk, accF, almF, port }, right: Math.max(almF.x + almF.w, port ? port.x + port.w : 0) + 24, bottom: Math.max(low, almF.y + almF.h) + 30 };
 }
-function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}) {
+function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}, nii = false) {  // nii: My Bank's desk steers on NII (a short list, not the breadboard)
   const size = (id: string) => map.layouts[id].size as P;
   const box = (id: string): P => o[id] ? [size(id)[0] * S, size(id)[1] * S + HEAD] : TILE;
   const [cw, ch] = box('constructors'), [fw, fh] = box('firms'), [iw, ih] = box('investors'), [hw, hh] = box('households');
@@ -130,18 +130,16 @@ function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}) {
     const tx = ops.x + ops.w + 160;
     let tre: R, t: Inner['t'] = null;
     if (treOpen) {
-      const L = treasuryLayout(tx, by + IN, o, sizes, '', DESK_VB, DESK_W);
+      const L = nii ? treasuryLayout(tx, by + IN, o, sizes, '', [560, 230], 560) : treasuryLayout(tx, by + IN, o, sizes, '', DESK_VB, DESK_W);
       tre = { x: tx, y: L1, w: L.right - tx, h: L.bottom - L1 }; t = L.t;
     } else tre = { x: tx, y: L1, w: 260, h: 240 };
     // a closed Banking Operations reaches below Accounting, so Operations' lines into Treasury and the rates u back run straight
     if (!opsOpen && t) ops.h = Math.max(240, t.accF.y + t.accF.h + 100 - L1);
-    // the CEO (30 Nov 2026, Jesse: less empty space): its own column right of Treasury, closed a small box, open its choices
-    const ceo = ceoRect(tre.x + tre.w + 60, L1, !!o.ceo, 'me');
-    // My Bank's rates by maturity (Jesse, 30 Nov 2026: inside the My Bank box), in the CEO's column under the CEO
-    const curve: R | null = o.curve ? { x: ceo.x, y: ceo.y + ceo.h + 40, w: 320, h: 240 } : null;
-    inner = { bs, ops, tre, opsOpen, treOpen, t, ceo, curve, circ: opsOpen ? { x: bs.x + 10, y: bs.y + HEAD + 30, w: circ[0], h: circ[1] } : null };
-    const low = curve ?? ceo;
-    R.bank = { x: bx, y: by, w: Math.max(ceo.x + ceo.w, low.x + low.w) + 40 - bx, h: Math.max(ops.y + ops.h, tre.y + tre.h, low.y + low.h + 70) + (treOpen ? 110 : 40) - by };
+    // no CEO block any more (Jesse, 4 Dec 2026, after the bank's ALM meeting: the ALCO sets the targets and client rates)
+    // My Bank's rates by maturity (Jesse, 30 Nov 2026: inside the My Bank box), right of Treasury
+    const curve: R | null = o.curve ? { x: tre.x + tre.w + 60, y: L1, w: 320, h: 240 } : null;
+    inner = { bs, ops, tre, opsOpen, treOpen, t, curve, circ: opsOpen ? { x: bs.x + 10, y: bs.y + HEAD + 30, w: circ[0], h: circ[1] } : null };
+    R.bank = { x: bx, y: by, w: (curve ? curve.x + curve.w : tre.x + tre.w) + 40 - bx, h: Math.max(ops.y + ops.h, tre.y + tre.h, curve ? curve.y + curve.h + 70 : 0) + (treOpen ? 110 : 40) - by };
   } else R.bank = { x: bx, y: by, w: o.curve ? 340 : 240, h: Math.max(o.hm ? Math.max(260, R.households.y + R.households.h + 30 - by) : R.hm.h, o.curve ? HEAD + 300 : 0) };  // as tall as the closed Housing Market: straight lines
   // the competitor bank (Jesse, 26 Nov 2026): My Bank's twin, under it and above the firm-credit bus
   // (shifted right of My Bank's firm-credit ports, so those lines pass beside it)
@@ -150,16 +148,15 @@ function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}) {
   // open (27 Nov 2026, Jesse: 'the same as My Bank'): Banking Operations and Treasury (Accounting, ALCO, Σ, ALM Desk),
   // laid out by the same treasuryLayout, its keys prefixed 'c:'
   const cx = R.bank.x + 150, cy = R.bank.y + R.bank.h + 70;
-  let cin: null | { ops: R; tre: R; t: Inner['t']; ceo: R; curve: R | null } = null;
+  let cin: null | { ops: R; tre: R; t: Inner['t']; curve: R | null } = null;
   if (o.comp) {
     const L1 = cy + 90, ops: R = o['c:bops'] ? { x: cx + 20, y: L1, w: 1240, h: HEAD + 30 + 1220 * 860 / 2700 + 20 } : { x: cx + 20, y: L1, w: 260, h: 240 }, tx = ops.x + ops.w + 160;
     let tre: R = { x: tx, y: L1, w: 260, h: 240 }, t: Inner['t'] = null;
     if (o['c:tre']) { const L = treasuryLayout(tx, cy + IN, o, sizes, 'c:', CDESK_VB, CDESK_W); tre = { x: tx, y: L1, w: L.right - tx, h: L.bottom - L1 }; t = L.t; }
     if (t) ops.h = Math.max(ops.h, t.accF.y + t.accF.h + 100 - L1);
-    const ceo = ceoRect(tre.x + tre.w + 60, L1, !!o['c:ceo'], 'comp');
-    const curve: R | null = o['c:curve'] ? { x: ceo.x, y: ceo.y + ceo.h + 40, w: 320, h: 240 } : null, low = curve ?? ceo;
-    cin = { ops, tre, t, ceo, curve };
-    R.comp = { x: cx, y: cy, w: Math.max(ceo.x + ceo.w, low.x + low.w) + 40 - cx, h: Math.max(ops.y + ops.h, tre.y + tre.h, low.y + low.h + 70) + (t ? 110 : 40) - cy };
+    const curve: R | null = o['c:curve'] ? { x: tre.x + tre.w + 60, y: L1, w: 320, h: 240 } : null;
+    cin = { ops, tre, t, curve };
+    R.comp = { x: cx, y: cy, w: (curve ? curve.x + curve.w : tre.x + tre.w) + 40 - cx, h: Math.max(ops.y + ops.h, tre.y + tre.h, curve ? curve.y + curve.h + 70 : 0) + (t ? 110 : 40) - cy };
   } else R.comp = { x: cx, y: cy, w: o['c:curve'] ? 340 : 200, h: o['c:curve'] ? 300 : 260 };
   return { R, inner, c2, w2, circ, cs, cin };
 }
@@ -406,15 +403,16 @@ function YieldCurve({ r, result, at, shock }: { r: R; result: Result; at: number
 // My Bank's own yield curve (Jesse, 26 Nov 2026): its three controlled rates by maturity, u2 savings (overnight), u3 firm
 // loans (10 years), u1 mortgages (30 years), against the market curve (faint) on the same fixed axis; after a rate shock
 // the bank's curve just before the shock is dashed.
-// The CEO's panel (Jesse, 30 Nov 2026): risk appetite (targets the ALCO hands the desk), the desired client rates (steps on top of
-// what the desk sets) and the ALM desk itself (feedback, gains). Every choice acts from the decision year; the run follows.
-// the CEO block (Jesse, 30 Nov 2026: 'a plus opening the CEO box, as the other blocks'): closed a small box, open the choices;
-// the divisions below move down by its height
-const CEO_H = { me: 600, comp: 490 }, CEO_W = 380;
-const ceoRect = (x: number, y: number, open: boolean, who: 'me' | 'comp'): R => open ? { x, y, w: CEO_W, h: CEO_H[who] } : { x, y, w: 130, h: HEAD };
-const CEO_KEYS: Record<'me' | 'comp', string[]> = { me: ['ceo_t1_pp', 'ceo_nsfr_pp', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp'], comp: ['ceo_c_t1_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] };
-function CeoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: Result }) {
-  const { p, set } = ctl, me = who === 'me', yr = (result.year[0] + (p.step_year ?? 3)).toFixed(1);
+// The ALCO's panel (Jesse, 30 Nov 2026 as the CEO's panel; 4 Dec 2026 moved into the ALCO after the bank's ALM meeting: the
+// asset-liability committee sets the balance-sheet targets and the client rates, the ALM desk executes). Risk appetite
+// (targets the desk steers to), the desired client rates (steps on top of what the desk sets) and the ALM desk itself
+// (feedback, gains; for My Bank also what the desk steers on: Tier 1 & NSFR targets, or net interest income with Tier 1 and
+// NSFR as floors). Every choice acts from the decision year; the run follows. Closed a small box, open the choices.
+const ALCO_H = { me: 640, comp: 490 }, ALCO_W = 380;
+const alcoRect = (x: number, y: number, open: boolean, who: 'me' | 'comp'): R => open ? { x, y, w: ALCO_W, h: ALCO_H[who] } : { x, y, w: 230, h: 90 };
+const ALCO_KEYS: Record<'me' | 'comp', string[]> = { me: ['ceo_t1_pp', 'ceo_nsfr_pp', 'alco_nii_pct', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp'], comp: ['ceo_c_t1_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] };
+function AlcoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: Result }) {
+  const { p, set } = ctl, me = who === 'me', yr = (result.year[0] + (p.step_year ?? 3)).toFixed(1), nii = me && (p.desk_nii ?? 0) > 0;
   const tr0 = (k: string) => readTrace(result, k)?.[0] ?? null, f2 = (x: number | null, d = 2) => x == null ? '–' : x.toFixed(d);
   const sg = (x: number, d = 2) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}`;
   const FOCUS = new Set(['comp_rm_pp']);  // the tour points at these rows (30 Nov 2026)
@@ -425,7 +423,7 @@ function CeoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: R
     <button className="ghost small" aria-label={`${label} weaker`} onClick={() => set(k, +((p[k] ?? 0) / 1.2).toPrecision(4))}><Minus size={12}/></button><output>{f2(p[k] ?? 0, 3)}</output>
     <button className="ghost small" aria-label={`${label} stronger`} onClick={() => set(k, +((p[k] ?? 0) * 1.2 || 0.01).toPrecision(4))}><Plus size={12}/></button></div>;
   const loop = me ? ctl.alm : (p.comp_desk ?? 1) > 0, setLoop = (v: boolean) => me ? ctl.setAlm(v) : set('comp_desk', v ? 1 : 0);
-  const t1_0 = tr0(me ? 'Bank_target_t1' : 'Comp_target_t1'), ns0 = tr0('Bank_target_nsfr');
+  const t1_0 = tr0(me ? 'Bank_target_t1' : 'Comp_target_t1'), ns0 = tr0('Bank_target_nsfr'), nii0 = readTrace(result, 'Ledger:nii')?.[0] ?? null;
   return <div className="ceo-panel nodrag nowheel nopan" style={{ position: 'absolute', left: 12, right: 12, top: HEAD + 8, bottom: 10 }} onClick={e => e.stopPropagation()}>
     <div className="ceo-build"><button className="primary small" disabled={!ctl.pending} onClick={() => ctl.build?.()}>Build</button>
       <small>{ctl.pending ? 'Changes not built yet: press Build, then Play.' : 'Choices take effect from the decision year. Change them, press Build, then Play.'}</small></div>
@@ -434,9 +432,19 @@ function CeoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: R
         return <button key={t} className={cur === m ? 'active' : ''} aria-pressed={cur === m} title={m === 2 ? 'Covid, the 2008 crisis and the historical subsidy; income grows smoothly at 1.53% a year, the average of the historical path' : undefined}
           onClick={() => HIST.forEach(k => set(k, m === 0 ? 0 : k === 'income_hist' ? m : ctl.def[k]))}>{t}</button>; })}</span></div>
     {num('Decision year', 'step_year', 0.5, 1, 25, v => (result.year[0] + v).toFixed(1))}
+    {me && <div className="ceo-row" title="What the ALM desk steers on. Tier 1 & NSFR: two PI loops to the two targets. Net interest income: one PI loop to the NII target; Tier 1 and NSFR only act when they reach their floor."><span>Desk steers on</span>
+      <span className="segmented small" role="group" aria-label="Desk steers on">
+        <button className={!nii ? 'active' : ''} aria-pressed={!nii} onClick={() => set('desk_nii', 0)}>Tier 1 & NSFR</button>
+        <button className={nii ? 'active' : ''} aria-pressed={nii} onClick={() => set('desk_nii', 1)}>Net interest income</button></span></div>}
     <h5>Risk appetite (targets for the ALM desk)</h5>
-    {num('Tier 1 target', me ? 'ceo_t1_pp' : 'ceo_c_t1_pp', 0.25, -4, 4, v => `${f2(t1_0 == null ? null : t1_0 + v, 2)}% (${sg(v)} pp)`, 'Higher = less risk appetite: the desk widens the spread to build capital')}
-    {me && num('NSFR target', 'ceo_nsfr_pp', 5, -30, 30, v => `${f2(ns0 == null ? null : ns0 + v, 0)}% (${sg(v, 0)} pp)`, 'Higher = more stable funding: the desk raises the FTP')}
+    {nii ? <>
+      {num('NII target', 'alco_nii_pct', 2.5, -30, 30, v => `${f2(nii0 == null ? null : nii0 * (1 + v / 100), 2)} a year (${sg(v, 1)}%)`, 'Net interest income the desk steers to, as a change from the start NII. The desk moves the margin (mortgage rate up, savings rate down)')}
+      {num('Tier 1 floor', 't1_floor_pct', 0.5, 6, 20, v => `${v.toFixed(1)}%`, 'Below it the desk asks for more NII to rebuild capital (demo value; start 13.7%)')}
+      {num('NSFR floor', 'nsfr_floor_pct', 5, 100, 150, v => `${v.toFixed(0)}%`, 'Below it the desk raises the FTP to attract stable funding (demo value; start 126%)')}
+    </> : <>
+      {num('Tier 1 target', me ? 'ceo_t1_pp' : 'ceo_c_t1_pp', 0.25, -4, 4, v => `${f2(t1_0 == null ? null : t1_0 + v, 2)}% (${sg(v)} pp)`, 'Higher = less risk appetite: the desk widens the spread to build capital')}
+      {me && num('NSFR target', 'ceo_nsfr_pp', 5, -30, 30, v => `${f2(ns0 == null ? null : ns0 + v, 0)}% (${sg(v, 0)} pp)`, 'Higher = more stable funding: the desk raises the FTP')}
+    </>}
     <h5>Desired client rates (on top of the desk)</h5>
     {num('Mortgage rate', me ? 'step_rm_pp' : 'comp_rm_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
     {num('Savings rate', me ? 'step_rs_pp' : 'comp_rs_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
@@ -444,10 +452,26 @@ function CeoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: R
     <h5>ALM desk</h5>
     <div className={'ceo-row' + (me ? ' tour-focus' : '')}><span>Feedback</span><span className="segmented small" role="group" aria-label={`${me ? 'My Bank' : 'Competitor'} feedback`}>
       <button className={loop ? 'active' : ''} aria-pressed={loop} onClick={() => setLoop(true)}>Closed loop</button><button className={!loop ? 'active' : ''} aria-pressed={!loop} onClick={() => setLoop(false)}>Open loop</button></span></div>
-    {me ? <>{gain('FTP · Kp', 'Kp_ftp')}{gain('FTP · Ki', 'Ki_ftp')}{gain('Spread · Kp', 'Kp_s')}{gain('Spread · Ki', 'Ki_s')}</> : <>{gain('FTP · Kp', 'Kp_ftp_c')}{gain('FTP · Ki', 'Ki_ftp_c')}{gain('Spread · Kp', 'Kp_c')}{gain('Spread · Ki', 'Ki_c')}</>}
-    <small className="muted">Closed loop: the desk steers back to the Tier 1 target, so a rate choice fades unless the target moves too. Open loop: the rate stays where the CEO puts it.</small>
-    <button className="ghost small" onClick={() => CEO_KEYS[who].forEach(k => set(k, 0))}>Undo the CEO's choices</button>
+    {nii ? <>{gain('NII · Kp', 'Kp_nii')}{gain('NII · Ki', 'Ki_nii')}</> : me ? <>{gain('FTP · Kp', 'Kp_ftp')}{gain('FTP · Ki', 'Ki_ftp')}{gain('Spread · Kp', 'Kp_s')}{gain('Spread · Ki', 'Ki_s')}</> : <>{gain('FTP · Kp', 'Kp_ftp_c')}{gain('FTP · Ki', 'Ki_ftp_c')}{gain('Spread · Kp', 'Kp_c')}{gain('Spread · Ki', 'Ki_c')}</>}
+    <small className="muted">{nii ? 'Closed loop: the desk moves the margin until NII is on target; a rate choice fades unless the target moves too.' : 'Closed loop: the desk steers back to the Tier 1 target, so a rate choice fades unless the target moves too.'} Open loop: the rate stays where the ALCO puts it.</small>
+    <button className="ghost small" onClick={() => ALCO_KEYS[who].forEach(k => set(k, 0))}>Undo the ALCO's choices</button>
     <small className="muted">Decision year {yr}. Gains: one click = 20% stronger or weaker.</small>
+  </div>;
+}
+
+// My Bank's ALM desk when it steers on net interest income (4 Dec 2026): the netlist terms of desk_nii as a short
+// block list with their live values (the op-amp breadboard shows the Tier 1 / NSFR desk only)
+function NiiDesk({ result, at, p }: { result: Result; at: number; p: Record<string, number> }) {
+  const v = (k: string) => readTrace(result, k)?.[at] ?? null, f = (x: number | null, d = 2) => x == null ? '–' : x.toFixed(d);
+  const nii = v('Ledger:nii'), ref = v('Bank_target_nii'), t1 = v('Ledger:tier1'), ns = v('Ledger:nsfr'), s = v('I(Bk_s)'), ftp = v('I(Bk_ftp)');
+  const t1lo = t1 != null && t1 < (p.t1_floor_pct ?? 12), nslo = ns != null && ns < (p.nsfr_floor_pct ?? 115);
+  return <div className="nii-desk nodrag nowheel" style={{ position: 'absolute', left: 12, right: 12, top: HEAD + 8, bottom: 10 }}>
+    <div className="nii-row"><b>NII target</b><span>{f(ref)} a year{t1lo ? ' (raised: Tier 1 below its floor)' : ''}</span></div>
+    <div className="nii-row"><b>NII now</b><span>{f(nii)} a year · error {nii != null && ref != null ? f(ref - nii) : '–'}</span></div>
+    <div className="nii-row"><b>PI → margin s</b><span>{f(s)}% · Kp {f(p.Kp_nii ?? 0.1, 3)} · Ki {f(p.Ki_nii ?? 0.1, 3)} · mortgage rate + s/2, savings rate − s/2</span></div>
+    <div className={'nii-row' + (t1lo ? ' on' : '')}><b>Tier 1 floor</b><span>{f(t1)}% vs {f(p.t1_floor_pct ?? 12, 1)}% · {t1lo ? 'active: NII target + ' + f(p.Kc_t1 ?? 30, 0) + '% per pp short' : 'not active'}</span></div>
+    <div className={'nii-row' + (nslo ? ' on' : '')}><b>NSFR floor</b><span>{f(ns, 0)}% vs {f(p.nsfr_floor_pct ?? 115, 0)}% · {nslo ? 'active: FTP up' : 'not active'} · FTP {f(ftp)}%</span></div>
+    <small className="muted">Gains and floors: demo values (Claude's choice, tuned in simulation).</small>
   </div>;
 }
 
@@ -492,7 +516,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
   const rf = useReactFlow();
   const fitH = useCallback((k: string, h: number) => { if (Math.abs((sizes['fit:' + k]?.[1] ?? 0) - h) > 2) resize('fit:' + k, [0, h]); }, [sizes, resize]);
   STRAIGHT.on = !buses;
-  const g = geometry(o, map, sizes), { R } = g, B = R.bank;
+  const g = geometry(o, map, sizes, (ctl?.p.desk_nii ?? 0) > 0), { R } = g, B = R.bank;
   // click a flow, a bus or a shock: a card with its plot over the run (as the plot cards in the control-loop view)
   // plot cards (30 Nov 2026, Jesse): several at once, each stays until its × (a click on the canvas no longer closes them)
   const [picks, setPicks] = useState<Pick[]>([]);
@@ -808,7 +832,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       // the interest pair is a power port (e and f), so it ends in the bank's circuit like the loans pair (the interest is
       // paid out of Operations). Treasury only READS its effort: an effort sensor (V) across the pair gives the signal
       // "risk-free curve" to the ALM desk (Jesse, 27 Nov 2026: a port cannot turn into a signal)
-      const T2 = g.inner.t, xs = T2 ? (o.desk ? T2.desk.x + 8 + 1250 * (T2.desk.w - 16) / DESK_VB[0] : T2.desk.x + T2.desk.w - 40) : tre.x + tre.w - 60, x2 = x + 34, vi = -norm('Ledger:ib_interest');
+      const T2 = g.inner.t, xs = T2 ? (o.desk && (ctl?.p.desk_nii ?? 0) <= 0 ? T2.desk.x + 8 + 1250 * (T2.desk.w - 16) / DESK_VB[0] : T2.desk.x + T2.desk.w - 40) : tre.x + tre.w - 60, x2 = x + 34, vi = -norm('Ledger:ib_interest');
       const q1 = [[B.x + B.w, ibY2], [x2, ibY2], [x2, bot]], q2 = [[B.x + B.w, ibY2 + LANE], [x2 - LANE, ibY2 + LANE], [x2 - LANE, bot]];
       wires.push(line(q1, IB, 'in-ibi')); wires.push(line(q2, IB, 'iq-ibi'));
       dots.push({ key: 'in-ibi', pts: q1, v: vi, color: IB }, { key: 'iq-ibi', pts: q2, v: -vi, color: IB });
@@ -818,20 +842,14 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       if (T2) over.push(arrow([[xs, sy - 9], [xs, T2.desk.y + T2.desk.h]], SIG, 'sig-rfr', 'risk-free curve → FTP per maturity', 0.5));
       else over.push(arrow([[xs, sy - 9], [xs, tre.y + tre.h]], SIG, 'sig-rfr', 'risk-free curve', 0.5)); }
     const tv = (k: string) => readTrace(result, k)?.[at];
-    const appetite = `risk appetite: Tier 1 ${tv('Bank_target_t1')?.toFixed(1) ?? '–'}% · NSFR ${tv('Bank_target_nsfr')?.toFixed(0) ?? '–'}%`;
-    // CEO -> Banking Operations: a lending-volume target, not in the model yet, so 0 (named, to be connected later)
-    const cb = g.inner.ceo, yL = B.y + HEAD + 24, yA = B.y + HEAD + 46;  // the CEO's two lines run above the divisions
-    { const ox = bs.x + bs.w - 70;
-      over.push(arrow([[cb.x + 30, cb.y], [cb.x + 30, yL], [ox, yL], [ox, bs.y]], SIG, 'sig-ceo-ops', 'lending volume target · 0 (not modelled)', 0.5)); }
+    const nii = (ctl?.p.desk_nii ?? 0) > 0;  // My Bank's desk steers on net interest income (4 Dec 2026)
     let parts: ReactNode = null;
     if (!T) {
       // Treasury closed: its signals at the division's edge (CEO in, Operations' stocks and flows in, the rates u out)
-      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [tre.x + tre.w / 2, yA], [tre.x + tre.w / 2, tre.y]], SIG, 'sig-ceo-alco', appetite, 0.5));
       const yx = tre.y + 60; wires.push(arrow([[bs.x + bs.w, yx], [tre.x, yx]], G, 'x', 'stocks · flows', 0.5));
       ['u₁ mortgage rate', 'u₂ savings rate', 'u₃ firm-loan rate'].forEach((name, i) => { const y = tre.y + 120 + 40 * i; over.push(arrow([[tre.x, y], [circ ? circ.x + circ.w : bs.x + bs.w, y]], PU, 'u' + i, name, 0.5)); });
     } else {
       const { acc, alco, sum, desk: dk, sub, accF, almF } = T;
-      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [alco.x + alco.w / 2, yA], [alco.x + alco.w / 2, alco.y]], SIG, 'sig-ceo-alco', appetite, 0.5));
       // the breadboard's stocks and flows are read by Accounting; Accounting reports y to Σ
       { const ya = sub ? acc.y + HEAD + 30 : acc.y + 55;
         if (sub) {
@@ -843,7 +861,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         }
         else wires.push(arrow([[bs.x + bs.w, ya], [acc.x, ya]], G, 'x', 'stocks · flows', 0.5)); }
       { const k = sub?.key, yy = k ? k.y + Math.min(k.h / 2, 45) : acc.y + 55, xm = alco.x - 45;
-        (k ? over : wires).push(arrow([[k ? k.x + k.w : acc.x + acc.w, yy], [xm, yy], [xm, sum[1]], [sum[0] - 17, sum[1]]], G, 'y', 'y₁ Tier 1 · y₂ NSFR', 0.15)); }
+        (k ? over : wires).push(arrow([[k ? k.x + k.w : acc.x + acc.w, yy], [xm, yy], [xm, sum[1]], [sum[0] - 17, sum[1]]], G, 'y', nii ? 'y NII · Tier 1 · NSFR' : 'y₁ Tier 1 · y₂ NSFR', 0.15)); }
       // inside Accounting: retained profit into equity on the balance sheet, balance-sheet items and net profit into the metrics
       if (sub) {
         const { inc, cf, bal, key } = sub;
@@ -858,33 +876,34 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         { const x1 = inc.x + inc.w - 40, ly = inc.y - 16, kx = key.x - 14, ky = key.y + key.h - 10;
           over.push(arrow([[x1, inc.y], [x1, ly], [kx, ly], [kx, ky], [key.x, ky]], G, 's-np', 'net profit', 0.3)); }
       }
-      wires.push(arrow([[sum[0], alco.y + alco.h], [sum[0], sum[1] - 17]], SIG, 'r', 'r₁, r₂'));
+      wires.push(arrow([[sum[0], alco.y + alco.h], [sum[0], sum[1] - 17]], SIG, 'r', nii ? 'r NII target · floors' : 'r₁, r₂'));
       if (T.port) { const pt = T.port, yo = pt.y + 46, xm = pt.x + pt.w / 2;
         // Operations' mortgage book (the vintage ladder runs in the netlist) into the box; the book's coupon into Accounting
         over.push(arrow([[bs.x + bs.w, yo], [pt.x, yo]], G, 'x-port', 'mortgage vintages · prepayments', 0.5));
         over.push(arrow([[xm, pt.y], [xm, accF.y + accF.h - 20]], G, 'port-acc', 'book coupon → interest income', 0.5)); }
       const dt = (q: P): P => { const k = (dk.w - 16) / DESK_VB[0]; return [dk.x + 8 + q[0] * k, dk.y + HEAD + 6 + q[1] * k]; };
       const fbMe = ctl?.alm ?? true, ec = fbMe ? SIG : FB_OFF;
-      if (o.desk) {
+      if (o.desk && !nii) {
         const [e2, e1] = [dt(DESK_T.e2), dt(DESK_T.e1)], ly = dk.y - 28;
         over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e2[1]], e2], ec, 'e2', 'e₂ NSFR', 0.6));
         over.push(arrow([[dk.x - 30, e2[1]], [dk.x - 30, e1[1]], e1], ec, 'e1', 'e₁ Tier 1', 0.5));
-      } else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'e', 'e₁, e₂', 0.85));
+      } else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'e', nii ? 'e NII · constraints' : 'e₁, e₂', 0.85));
       over.push(fbSwitch(sum[0], sum[1] + 35, fbMe, ctl ? () => ctl.setAlm(!ctl.alm) : undefined, 'fb-me'));
       // u: the desk's rates into the bank's rate sources (B§Mortgage_rate_ALM and B2 on the breadboard)
       const el = (name: string): P | null => { const e = map.elements.find(x => x.agent === 'bank' && x.name === name); if (!circ || !e?.pins) return null;
         const cx = e.pins.reduce((s, p) => s + p[0], 0) / e.pins.length, cy = e.pins.reduce((s, p) => s + p[1], 0) / e.pins.length; return [circ.x + cx * g.cs, circ.y + cy * g.cs]; };
       // three rates by maturity (Jesse): u1 mortgages (30-year point), u2 savings (overnight), u3 firm loans (10-year point, into B5)
       const uT = [el('B§Mortgage_rate_ALM') ?? [bs.x + bs.w, bs.y + bs.h - 110] as P, el('B2') ?? [bs.x + bs.w, bs.y + bs.h - 60] as P, el('B5') ?? [bs.x + bs.w, bs.y + bs.h - 15] as P];
+      const deskBB = o.desk && !nii;  // the breadboard's terminals (the NII desk is a list: lines leave its edge)
       ['u₁ mortgage rate', 'u₂ savings rate', 'u₃ firm-loan rate'].forEach((name, i) => {
         const uy = dk.y + 45 + 30 * i, mx = acc.x + acc.w + 40 + 25 * i, t = uT[i], top = Math.min(bs.y, acc.y) - 20 - 18 * i, dx = bs.x + bs.w + 40 + 20 * i;
-        const head: number[][] = o.desk ? (() => { const u = dt(i === 2 ? DESK_T.u3 : i ? DESK_T.u2 : DESK_T.u1), rx = dk.x + dk.w + 30 + 22 * i; return [u, [rx, u[1]], [rx, top]]; })() : [[dk.x, uy], [mx, uy], [mx, top]];
-        const straight = !circ && !sub && !o.desk && uy > bs.y + HEAD && uy < bs.y + bs.h;
+        const head: number[][] = deskBB ? (() => { const u = dt(i === 2 ? DESK_T.u3 : i ? DESK_T.u2 : DESK_T.u1), rx = dk.x + dk.w + 30 + 22 * i; return [u, [rx, u[1]], [rx, top]]; })() : [[dk.x, uy], [mx, uy], [mx, top]];
+        const straight = !circ && !sub && !deskBB && uy > bs.y + HEAD && uy < bs.y + bs.h;
         const yt = accF.y + accF.h + 30 + 25 * i, mx2 = acc.x + acc.w + 60 + 25 * i;
         // both divisions open (Jesse, 26 Nov 2026): below Accounting and the desk, across to the gap between the divisions,
         // then up into the rate source (no lines over the Treasury header or the Accounting label)
         const yb = Math.max(accF.y + accF.h, T.port ? T.port.y + T.port.h : 0, dk.y + dk.h) + 30 + 22 * i, colX = ops.x + ops.w + 55 + 26 * i, tgt: P = circ ? t : [bs.x + bs.w, bs.y + bs.h - 110 + 50 * i];
-        const out = o.desk ? [head[0], head[1], [head[1][0], yb]] : [[dk.x, uy], [dk.x - 30 - 22 * i, uy], [dk.x - 30 - 22 * i, yb]];
+        const out = deskBB ? [head[0], head[1], [head[1][0], yb]] : [[dk.x, uy], [dk.x - 30 - 22 * i, uy], [dk.x - 30 - 22 * i, yb]];
         const yc2 = circ ? circ.y - 4 - 12 * i : 0;  // just above the circuit, inside Operations
         const both = circ ? [...out, [colX, yb], [colX, yc2], [tgt[0], yc2], [tgt[0], tgt[1] - 22]] : [...out, [colX, yb], [colX, tgt[1]], tgt];
         // Operations closed (30 Nov 2026): the same way under the desk, then up into Operations' right edge (as the competitor's)
@@ -893,7 +912,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         const pb = T.port ? T.port.y + T.port.h + 24 + 22 * i : -1e9, ys = uy > pb || !T.port || uy < T.port.y - 10 ? uy : pb, opsY = ops.y + HEAD + 60 + 40 * i;
         const cx = ops.x + ops.w + 55 + 26 * (2 - i);  // risers in reverse order: the three lines never cross
         const simple = ys === uy ? [[dk.x, uy], [cx, uy], [cx, opsY], [ops.x + ops.w, opsY]] : [[dk.x, uy], [dk.x - 30 - 22 * (2 - i), uy], [dk.x - 30 - 22 * (2 - i), ys], [cx, ys], [cx, opsY], [ops.x + ops.w, opsY]];
-        const pts = !opsOpen ? (o.desk ? [...out, [colX, yb], [colX, opsY], [ops.x + ops.w, opsY]] : simple) : both;
+        const pts = !opsOpen ? (deskBB ? [...out, [colX, yb], [colX, opsY], [ops.x + ops.w, opsY]] : simple) : both;
         over.push(arrow(pts, PU, 'u' + i, name, pts === simple ? (ys === uy ? 0.12 : 0.3) : 0.5));  // simple route: the name on the long run from the desk
       });
       parts = <>
@@ -909,13 +928,13 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
               const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
               el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); }}/>}
         </Block>)}
-        <Block r={alco} label="ALCO" tone="bank-l2" info="targets: Tier 1 · NSFR"/>
+        <Block r={alco} label="ALCO" tone="bank-l2 bus-ceo-block" open={!!o.alco} toggle={() => set('alco')} z={4} info={nii ? 'NII target · Tier 1, NSFR floors' : 'targets: Tier 1 · NSFR'}>{o.alco && ctl && <AlcoBody who="me" ctl={ctl} result={result}/>}</Block>
         {T.port && <Block r={T.port} label="Mortgage portfolio" tone="bank-l2 bus-port" open={!!o.port} toggle={() => set('port')} z={o.port ? 5 : 2} info={portInfo()}>
           {o.port && <div className="bus-port-body nowheel" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 4, bottom: 8 }}><PortBody result={result} at={at}/></div>}
         </Block>}
         <div className="map-node summing" style={{ position: 'absolute', left: sum[0] - 17, top: sum[1] - 17, width: 34, height: 34, zIndex: 2 }}/>
-        <Block r={dk} label={fbMe ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbMe ? '' : ' desk-open')} open={o.desk} toggle={() => set('desk')} info="PI on FTP · PI on spread">
-          {o.desk && <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><AtContext.Provider value={{ result, at }}>{desk}</AtContext.Provider></div>}
+        <Block r={dk} label={fbMe ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbMe ? '' : ' desk-open')} open={o.desk} toggle={() => set('desk')} info={nii ? 'PI on NII → margin · floors' : 'PI on FTP · PI on spread'}>
+          {o.desk && (nii ? <NiiDesk result={result} at={at} p={ctl!.p}/> : <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><AtContext.Provider value={{ result, at }}>{desk}</AtContext.Provider></div>)}
         </Block>
       </>;
     }
@@ -923,7 +942,6 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
     // Banking Operations' sub-units (classic back-office units; the full org chart is still to be decided with M. Mendel)
     if (opsOpen) over.push(<text key="tg" x={ops.x + 16} y={ops.y + HEAD + 22} className="bus-unit-tag">loan operations · deposit operations · payments & settlement</text>);
     inside = <>
-      <Block r={cb} label="CEO" tone="bank-l1 bus-ceo-block" open={!!o.ceo} toggle={() => set('ceo')} z={4}>{o.ceo && ctl && <CeoBody who="me" ctl={ctl} result={result}/>}</Block>
       <Block r={ops} label="Banking Operations" tone="bank-l1" open={opsOpen} toggle={() => set('bops')} z={1} info="loan · deposit · payment operations">
         {circ && <div className="bus-circuit" style={{ position: 'absolute', left: circ.x - ops.x, top: circ.y - ops.y, width: circ.w, height: circ.h }}><AgentCircuit map={map} agent="bank" scenario={scenario} selection={NONE} pick={() => {}} outside/></div>}
       </Block>
@@ -938,11 +956,9 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
     const { ops, tre, t: T } = g.cin, LC = (k: string, i = at) => readTrace(result, 'LedgerC:' + k)?.[i] ?? null, tv = (k: string) => readTrace(result, k)?.[at] ?? null;
     const t1 = LC('tier1'), ref = tv('Comp_target_t1') ?? (cinfo && cinfo.target > 0 ? cinfo.target : LC('tier1', 0));
     const d30 = tv('I(Bk_ftp30)') != null && tv('I(Bk_ftp)') != null ? tv('I(Bk_ftp30)')! - tv('I(Bk_ftp)')! : null;
-    const appetite = `risk appetite: Tier 1 ${ref == null ? '–' : ref.toFixed(1)}%`, cb = g.cin.ceo, yA = comp.y + HEAD + 46;
     const VB: P = [2700, 860], opsBB = o['c:bops'] ? { x: ops.x + 10, y: ops.y + HEAD + 10, w: ops.w - 20, h: (ops.w - 20) * VB[1] / VB[0] } : null;
     let parts: ReactNode = null;
     if (!T) {
-      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [tre.x + tre.w / 2, yA], [tre.x + tre.w / 2, tre.y]], SIG, 'c-ceo', appetite, 0.5));
       wires.push(arrow([[ops.x + ops.w, tre.y + 60], [tre.x, tre.y + 60]], SIG, 'c-x', 'stocks · flows', 0.5));
       ['u₁ᶜ mortgage rate', 'u₂ᶜ savings rate', 'u₃ᶜ firm-loan rate'].forEach((nm, i) => { const y = tre.y + 110 + 36 * i; over.push(arrow([[tre.x, y], [ops.x + ops.w, y]], SIG, 'c-u' + i, nm, 0.5)); });
     } else {
@@ -950,7 +966,6 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       { const yo = cpt.y + 46, xm = cpt.x + cpt.w / 2;  // its mortgage portfolio (its own ladder, 2 Dec 2026)
         over.push(arrow([[ops.x + ops.w, yo], [cpt.x, yo]], SIG, 'c-port', 'mortgage vintages · prepayments', 0.5));
         over.push(arrow([[xm, cpt.y], [xm, accF.y + accF.h - 20]], SIG, 'c-port-acc', 'book coupon → interest income', 0.5)); }
-      over.push(arrow([[cb.x + 70, cb.y], [cb.x + 70, yA], [alco.x + alco.w / 2, yA], [alco.x + alco.w / 2, alco.y]], SIG, 'c-ceo', appetite, 0.5));
       const ya = sub ? acc.y + HEAD + 30 : acc.y + 55;
       if (sub) over.push(arrow([[ops.x + ops.w, ya], [sub.bal.x + 40, ya], [sub.bal.x + 40, sub.bal.y]], SIG, 'c-x', 'stocks · flows', 0));
       else wires.push(arrow([[ops.x + ops.w, ya], [acc.x, ya]], SIG, 'c-x', 'stocks · flows', 0.5));
@@ -987,7 +1002,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
               const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
               el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); }}/>}
         </Block>)}
-        <Block r={alco} label="ALCO" tone="bank-l2"/>
+        <Block r={alco} label="ALCO" tone="bank-l2 bus-ceo-block" open={!!o['c:alco']} toggle={() => set('c:alco')} z={4} info="target: Tier 1">{o['c:alco'] && ctl && <AlcoBody who="comp" ctl={ctl} result={result}/>}</Block>
         <div className="map-node summing" style={{ position: 'absolute', left: sum[0] - 17, top: sum[1] - 17, width: 34, height: 34, zIndex: 2 }}/>
         <Block r={dk} label={fbC ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbC ? '' : ' desk-open')} open={o['c:desk']} toggle={() => set('c:desk')}>
           {o['c:desk'] && <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><CompDeskBoard K={K} v={dv}/></div>}
@@ -995,7 +1010,6 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       </>;
     }
     compInside = <>
-      <Block r={cb} label="CEO" tone="bank-l1 bus-ceo-block" open={!!o['c:ceo']} toggle={() => set('c:ceo')} z={4}>{o['c:ceo'] && ctl && <CeoBody who="comp" ctl={ctl} result={result}/>}</Block>
       <Block r={ops} label="Banking Operations" tone="bank-l1" open={o['c:bops']} toggle={() => set('c:bops')} z={1}>
         {opsBB && <div className="bus-breadboard" style={{ position: 'absolute', left: opsBB.x - ops.x, top: opsBB.y - ops.y, width: opsBB.w, height: opsBB.h }}>
           <CompOpsBoard v={{ mc: LC('mortgages'), depc: LC('savings'), ec: LC('equity'), wc: LC('interbank'), cashc: LC('reserves') != null && LC('cb_borrowing') != null ? LC('reserves')! - LC('cb_borrowing')! : null,
@@ -1059,7 +1073,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       title = `Competitor: its ${nm}`; note = 'e · the rate the competitor sets on this line; borrowers and savers compare it with My Bank\'s.';
       rows.push({ label: `Its ${nm}`, unit: '%', y: series('LedgerC:' + k) });
     } else if (pick.kind === 'comp') {
-      title = 'Competitor bank'; note = 'Its own ALM desk sets its mortgage rate; its savings rate is My Bank\'s plus its CEO\'s step. Values not calibrated.';
+      title = 'Competitor bank'; note = 'Its own ALM desk sets its mortgage rate; its savings rate is My Bank\'s plus its ALCO\'s step. Values not calibrated.';
       ([['Tier 1 capital ratio', 'I(Bk_t1c)'], ['Market share of mortgages', 'I(Bk_sharec)'], ['NSFR', 'I(Bk_nsfrc)'], ['Mortgage rate', 'I(Bk_rmc)'], ['Savings rate', 'I(Bk_rsc)']] as const).forEach(([l, k]) => rows.push({ label: l, unit: '%', y: series(k), min: k === 'I(Bk_t1c)' ? 6 : undefined }));
     } else {
       const d = map.disturbances.find(x => x.id === pick.id); title = d?.label ?? pick.id;
@@ -1163,20 +1177,20 @@ function Inner({ result, desk, patch, toolsSlot, crisisOn, shock, setShock, alm,
   const set = useCallback((k: string) => setO(old => {
     const next: Open = { ...old, [k]: !old[k] };
     const subs = STMT.map(x => x[0]);
-    if (k === 'bank' && !next.bank) for (const x of ['ceo', 'bops', 'tre', 'bs', 'acc', 'desk', 'port', ...subs]) next[x] = false;
+    if (k === 'bank' && !next.bank) for (const x of ['alco', 'bops', 'tre', 'bs', 'acc', 'desk', 'port', ...subs]) next[x] = false;
     if (k === 'bops' && !next.bops) next.bs = false;
-    if (k === 'tre' && !next.tre) for (const x of ['acc', 'desk', 'port', ...subs]) next[x] = false;
+    if (k === 'tre' && !next.tre) for (const x of ['acc', 'alco', 'desk', 'port', ...subs]) next[x] = false;
     if (k === 'hm' && !next.hm) for (const x of CPB4) next[x] = false;
     if (k === 'acc' && !next.acc) for (const x of subs) next[x] = false;
     // the competitor's blocks (prefix 'c:'), the same rules; they open in place
-    if (k === 'comp' && !next.comp) for (const x of ['ceo', 'bops', 'tre', 'acc', 'desk', 'port', ...subs]) next['c:' + x] = false;
-    if (k === 'c:tre' && !next['c:tre']) for (const x of ['acc', 'desk', 'port', ...subs]) next['c:' + x] = false;
+    if (k === 'comp' && !next.comp) for (const x of ['alco', 'bops', 'tre', 'acc', 'desk', 'port', ...subs]) next['c:' + x] = false;
+    if (k === 'c:tre' && !next['c:tre']) for (const x of ['acc', 'alco', 'desk', 'port', ...subs]) next['c:' + x] = false;
     if (k === 'c:acc' && !next['c:acc']) for (const x of subs) next['c:' + x] = false;
     if (k.startsWith('c:')) return next;
     if (!map) return next;
     const g = geometry(next, map, sizes), byId: Record<string, R | undefined> = { ...g.R, ...g.inner?.t?.sub, bops: g.inner?.ops, tre: g.inner?.tre, bs: g.inner?.bs, acc: g.inner?.t?.acc, desk: g.inner?.t?.desk };
     const target = next[k] ? byId[k] : subs.includes(k) ? byId.acc : (k === 'bs') ? g.inner?.ops : (k === 'acc' || k === 'desk') ? g.inner?.tre : (k === 'bops' || k === 'tre') ? g.R.bank : undefined;
-    if (k === 'acc' || k === 'port' || k === 'fs' || k === 'ceo' || k === 'curve' || k === 'cmp' || subs.includes(k)) return next;  // Accounting and its statements open in place, no zoom (Jesse)
+    if (k === 'acc' || k === 'port' || k === 'fs' || k === 'alco' || k === 'curve' || k === 'cmp' || subs.includes(k)) return next;  // Accounting and its statements open in place, no zoom (Jesse)
     window.setTimeout(() => { if (target) rf.fitBounds({ x: target.x - 40, y: target.y - 40, width: target.w + 80, height: target.h + 80 }, { duration: 450 }); else rf.fitView({ duration: 450, padding: 0.04 }); }, 40);
     return next;
   }), [rf, map, sizes]);
@@ -1203,8 +1217,8 @@ function Inner({ result, desk, patch, toolsSlot, crisisOn, shock, setShock, alm,
     const id = window.setTimeout(() => rf.fitView({ duration: 500, padding: 0.04 }), 700); return () => window.clearTimeout(id); }, [story, rf]);
   const tools = <div className="bus-time">
       <button className={story > 0 && story !== LAB ? 'primary small' : 'secondary small'} onClick={() => setStory(story > 0 && story !== LAB ? 0 : 1)}>Guided tour</button>
-      {ctl?.pending && <button className="primary small" onClick={() => ctl.build?.()} title="Run the simulation with the CEO's new choices">Build</button>}
-      <button className="ghost" disabled={!!busy || !!ctl?.pending} title={ctl?.pending ? 'Press Build first: the CEO’s choices are not built yet' : busy ? 'Building the new run…' : undefined} aria-label={playing ? 'Pause' : 'Play through time'} onClick={() => { if (at >= n - 1) setAt(0); setPlaying(p => !p); }}>{playing ? <Pause size={14}/> : <Play size={14}/>}</button>
+      {ctl?.pending && <button className="primary small" onClick={() => ctl.build?.()} title="Run the simulation with the ALCO's new choices">Build</button>}
+      <button className="ghost" disabled={!!busy || !!ctl?.pending} title={ctl?.pending ? 'Press Build first: the ALCO’s choices are not built yet' : busy ? 'Building the new run…' : undefined} aria-label={playing ? 'Pause' : 'Play through time'} onClick={() => { if (at >= n - 1) setAt(0); setPlaying(p => !p); }}>{playing ? <Pause size={14}/> : <Play size={14}/>}</button>
       {busy && <small className="muted">Building…</small>}
       <span>{result.year[Math.min(at, n - 1)].toFixed(1)}</span>
       <input type="range" min={0} max={n - 1} value={Math.min(at, n - 1)} onChange={e => { setPlaying(false); setAt(+e.target.value); }}/>

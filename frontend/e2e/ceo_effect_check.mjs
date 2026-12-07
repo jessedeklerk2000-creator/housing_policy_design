@@ -7,7 +7,7 @@ const page = await browser.newPage({ viewport: { width: 1700, height: 1000 } });
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 90000 }); await page.waitForTimeout(1500);
 await page.getByRole('group', { name: 'Competitor in the market' }).getByRole('button', { name: 'On' }).click(); await page.waitForTimeout(8000);
 await page.getByRole('button', { name: 'Expand Competitor bank' }).click(); await page.waitForTimeout(1200);
-await page.getByRole('button', { name: 'Expand CEO' }).last().click(); await page.waitForTimeout(800);
+await page.getByRole('button', { name: 'Expand Treasury' }).last().click(); await page.waitForTimeout(1000); await page.getByRole('button', { name: 'Expand ALCO' }).last().click();  /* ALCO (4 Dec 2026) */ await page.waitForTimeout(800);
 const res = { before: await page.locator('.ceo-effect').count() };
 for (let i = 0; i < 2; i++) { await page.locator('.ceo-panel').last().getByRole('button', { name: 'Mortgage rate higher' }).click(); await page.waitForTimeout(300); }
 await page.getByRole('button', { name: 'Build', exact: true }).first().click();  // CEO choices are staged until Build (2 Dec 2026)
