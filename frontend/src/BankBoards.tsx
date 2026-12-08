@@ -113,7 +113,7 @@ export function CompDeskBoard({ K, v }: { K: CompK; v: Vals }) {
     {gnd(920, 780, 'v2g')}{el(920, 780, 920, 700, 'voltage', `step₂ from ${yr}`, sg(K.rsStep), 'v2')}{W([[920, 700], [920, 674]], 'v2w')}
     {W([[944, 650], [1280, 650]], 'u2')}{port(1276, 636, `u₂ᶜ ${n(v.u2)}%`, 'u2l', 'end')}
     {/* u₃ᶜ, its firm-loan rate at the 10-year point: u₁ᶜ + c + (Δr₁₀ − Δr₃₀) + step₃ (netlist B§bk_rfc); the tap crosses u₂ (no dot: no contact) */}
-    <text className="bk-row" x={30} y={820}>Its firm-loan rate u₃ᶜ: u₁ᶜ priced at the 10-year point</text>
+    <text className="bk-row" x={30} y={820}>Its loan rate u₃ᶜ: u₁ᶜ priced at the 10-year point</text>
     {dot(1010, y, 'u3t')}{W([[1010, y], [1010, 856], [1076, 856], [1076, 862]], 'u3tap')}{sum(1100, 880, ['+', '+'], 's4')}
     {W([[640, 880], [1076, 880]], 'u3d')}{port(650, 866, `Δr₁₀ − Δr₃₀ ${n(v.d10 != null && v.d30 != null ? v.d10 - v.d30 : null)} pp (interbank port)`, 'u3dl')}
     {gnd(1060, 1010, 'cg')}{el(1060, 1010, 1060, 950, 'voltage', 'c', '−0.49 pp', 'vc', -150)}{W([[1060, 950], [1060, 920], [1090, 920], [1090, 902]], 'vcw')}
@@ -143,7 +143,7 @@ export function CompOpsBoard({ v }: { v: Vals }) {
     {port(40, 680, `NIIᶜ = u₁ᶜ·Mᶜ + r_short·cashᶜ − u₂ᶜ·Dᶜ − r_IB·Wᶜ (− penalty on a funding gap)`, 'p3')}
     {port(40, 715, `Deposits of other banks Wᶜ = max(Wᶜ₀ + Mᶜ − Mᶜ₀ + Lfᶜ − Lfᶜ₀, 0)·(1 − cut·crisis) = ${n(v.wc, 1)} (read-out, no state)`, 'p4')}
     {port(40, 750, `cashᶜ = Dᶜ + Eᶜ + Wᶜ − Mᶜ − Lfᶜ = ${n(v.cashc, 2)}`, 'p5')}
-    {port(40, 785, `sfᶜ = its share of new firm loans by the firm-loan rate gap u₃ − u₃ᶜ (now ${n(v.sf, 1)}%); F₀ = 37.5 a year (both banks); δ = demand, falls 10% per pp of the average firm-loan rate; T_firm = 1.33 yr`, 'p6')}
+    {port(40, 785, `sfᶜ = its share of new loans by the loan-rate gap u₃ − u₃ᶜ (now ${n(v.sf, 1)}%); F₀ = 37.5 a year (both banks); δ = demand, falls 10% per pp of the average firm-loan rate; T_firm = 1.33 yr`, 'p6')}
   </>, 'dMᶜ/dt = sᶜ·θ·V·ℓ·λᶜ − θ·Mᶜ − Mᶜ/T + (sᶜ·D − Mᶜ)/T_fix  ·  dLfᶜ/dt = sfᶜ·F₀·λᶜ·δ − Lfᶜ/T_firm  ·  τ·dDᶜ/dt = Dep₀·η·100·Δr₂ᶜ − (Dᶜ − Dᶜ₀)  ·  dEᶜ/dt = NIIᶜ − losses − payout',
     'Netlist B§Comp_flow, B§Comp_firm_flow, B§Comp_dep_flow, B§Comp_profit into B§bk_Mc, B§bk_Lfc, B§bk_Depc, B§bk_Ec (idt = capacitor, time in years).');
 }

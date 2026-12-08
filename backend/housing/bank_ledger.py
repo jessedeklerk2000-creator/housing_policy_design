@@ -230,6 +230,9 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
         acc("prepay_sav", "Prepayments: from savings", "penalty-free part from savings × book", psav * M, ["mortgages", "savings"], py, DEMO,
             note="Grows with the households' savings and with the gap between the mortgage coupon and the savings rate (Groot & Lejour 2018); at most the penalty-free allowance. The money leaves the deposits.")
         acc("prepay_total", "Prepayments (all)", "from savings + refinancing + movers who do not port", v["prepay_sav"] + v["prepay_refi"] + v["prepay_move"], ["prepay_sav", "prepay_refi", "prepay_move"], py, DEMO)
+        # gross lending (7 Dec 2026, Jesse: 'prepayments 7, mortgages 1.2?'): what the bank lends out a year = the book's net
+        # growth + prepaid money lent again + amortisation; the Mortgages line on the canvas shows this, next to prepayments
+        acc("lent_gross", "Mortgages lent a year (gross)", "net book growth + prepayments + amortisation (book ÷ 60 years)", -v["cf_mortgages"] + v["prepay_total"] + M / b["T_amort"], ["mortgages", "prepay_total"], py)
         acc("prepay_carry", "Carry: income change from prepayments (+ gain, − loss)", "Σ prepaid a year (savings, refinancing, movers) × (today's rate − old coupon)", T("I(Bk_carry)"), ["prepay_total"], "model units / year²", DEMO,
             note="How fast prepayments lower the yearly income: each unit prepaid and lent again at today's rate earns (old coupon − today's rate) less a year from then on, "
                  "e.g. €100m at 4% repaid and lent again at 2.5% loses €1.5m a year (first-order carry).")
@@ -354,6 +357,8 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     D = {"M": dr(raw("I(Bk_mc)")), "Lf": dr(raw("I(Bk_lfc)")) if "I(Bk_lfc)" in tr else 0 * Mc, "Dep": dr(raw("I(Bk_depc)")), "W": dr(raw("I(Bk_wc)")), "res": dr(np.maximum(cr, 0)), "cb": dr(np.maximum(-cr, 0))}
     acc("cf_profit", "Net profit", "net profit (income statement)", v["net_profit"], ["net_profit"], py)
     acc("cf_mortgages", "Mortgages: repaid − newly lent", "− d(mortgages)/dt: + when more is repaid than lent (the book shrinks), − when the book grows", -D["M"], ["mortgages"], py)
+    if "prepay_total" in v:   # gross lending, as for My Bank (7 Dec 2026)
+        acc("lent_gross", "Mortgages lent a year (gross)", "net book growth + prepayments + amortisation (book ÷ 60 years)", -v["cf_mortgages"] + v["prepay_total"] + Mc / b["T_amort"], ["mortgages", "prepay_total"], py)
     acc("cf_firm_loans", "Firm loans: repaid − newly lent", "− d(loans to firms)/dt: + when more is repaid than lent, − when the book grows", -D["Lf"], ["firm_loans"], py)
     acc("cf_savings", "Savings deposits, net inflow", "+ d(savings deposits)/dt", D["Dep"], ["savings"], py)
     acc("cf_interbank", "Deposits of other banks, net", "+ d(deposits of other banks)/dt", D["W"], ["interbank"], py)

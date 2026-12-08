@@ -51,7 +51,7 @@ export function ResponseView({ main, alt, compIn, t0, meName = 'this run', altNa
       {card('Borrowed from other banks (change)', 'The funding gap is borrowed on the interbank market.', charts.ib, 'units')}
       {card('My net interest income (change, a year)', 'Rates × volumes.', charts.nii, 'units / year')}
       {card('My Tier 1 capital ratio (change, pp)', 'Equity builds up from income; risk-weighted assets follow the book and house prices.', charts.t1, 'pp')}
-      {card('My NSFR (change, pp)', 'Stable funding (deposits, equity) over required stable funding (mortgages, firm loans).', charts.nsfr, 'pp')}
+      {card('My NSFR (change, pp)', 'Stable funding (deposits, equity) over required stable funding (mortgages, loans).', charts.nsfr, 'pp')}
       {card('House price (change, %)', 'The rate households pay reaches the housing market, and so does credit supply.', charts.price, '%')}
       {charts.share && card("Competitor's share of the mortgage market (change, pp)", 'Share of the outstanding book.', charts.share, 'pp')}
       {charts.t1c && card("Competitor's Tier 1 (change, pp)", 'With its desk closed, it steers back to its Tier 1 target.', charts.t1c, 'pp')}

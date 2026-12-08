@@ -921,7 +921,7 @@ function useModelGraph(map: MapData | undefined, view: View, toggle: (k: string)
     }
     const xMark = view.system && (bankOn || (r1 && r2)) ? { markAt: 4, markDist: 22 + 95 * lab } : view.system ? { markDist: (sensor.x - R.cpb.x - R.cpb.w) / 2 } : {};
     lines.x1 = x1pts; lines.x2 = x2pts;
-    sig('x1', x1pts, { color: COLOR.money, letter: 'x₁', name: bv ? 'Assets' : 'Construction payments', value: bv ? <>mortgages, firm loans, home value</> : value('I(Construction_cost)'), markDist: 95 * lab, ...xMark, labelSide: 'above', selected: on({ kind: 'signal', id: 'y_price' }), pick: card('x1') ?? (() => select({ kind: 'signal', id: 'y_price' })), target: { kind: 'signal', id: 'y_price' } });
+    sig('x1', x1pts, { color: COLOR.money, letter: 'x₁', name: bv ? 'Assets' : 'Construction payments', value: bv ? <>mortgages, loans, home value</> : value('I(Construction_cost)'), markDist: 95 * lab, ...xMark, labelSide: 'above', selected: on({ kind: 'signal', id: 'y_price' }), pick: card('x1') ?? (() => select({ kind: 'signal', id: 'y_price' })), target: { kind: 'signal', id: 'y_price' } });
     sig('x2', x2pts, { color: COLOR.real, letter: 'x₂', name: bv ? 'Liabilities & equity' : 'New construction', value: bv ? <>deposits, other banks, equity</> : value('I(Construction)'), markDist: 95 * lab, ...xMark, labelSide: 'below', selected: on({ kind: 'flow', id: 'houses' }), pick: card('x2') ?? (() => select({ kind: 'flow', id: 'houses' })), target: { kind: 'flow', id: 'houses' } });
     // y always leaves the sensor; the feedback branch is grey and dashed with the loop switch open.
     if (bv) {

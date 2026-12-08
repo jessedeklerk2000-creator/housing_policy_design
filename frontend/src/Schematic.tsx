@@ -18,7 +18,7 @@ const LABEL_OFFSET: Record<string, [number, number]> = {
   'I§Rental_subsidies1': [-24, 56], 'I§Owner_occupied_subsidies': [-24, 56], 'B§PID': [-24, 56], 'L§Supply_owner_occupied': [-142, 0], 'C3': [-14, 62], 'C2': [-14, 62], 'R20': [-74, 0], 'L§Supply_rent': [-132, 0], 'Interest_Rates': [-176, 0], 'V§Shock_covid': [0, -6], 'V§Shock_financialcrisis': [0, -6], 'L§F_Consumption': [18, -6], 'C7': [0, 0],
 };
 const DISPLAY: Record<string, string> = {
-  'B§Mortgage_rate_ALM': 'Mortgage rate (ALM)', 'B§Deposit_flow': 'Inflow', 'B§Net_interest': 'NII', 'C§Deposits': 'Deposits', 'C§Equity': 'Equity', 'B§Loans_funding': 'NSFR', 'B§Firm_loans': 'New firm loans', 'B§Firm_book_flow': 'Lending', 'C§Firm_loans': 'Firm book',  // bank view
+  'B§Mortgage_rate_ALM': 'Mortgage rate (ALM)', 'B§Deposit_flow': 'Inflow', 'B§Net_interest': 'NII', 'C§Deposits': 'Deposits', 'C§Equity': 'Equity', 'B§Loans_funding': 'NSFR', 'B§Firm_loans': 'New loans', 'B§Firm_book_flow': 'Lending', 'C§Firm_loans': 'Loan book',  // bank view
   'L§Supply_owner_occupied': 'Supply owner', 'L§Supply_rent': 'Supply rent', 'L§Gross_imputed_rent': 'Gross imp.', 'V§Maintenance_costs': 'Maintenance', 'L§Demand_owner_occupied': 'Demand owner', 'I§Owner_occupied_subsidies': 'Owner subsidies', 'I§Rental_subsidies1': 'Rental subsidies', 'B§PID': 'PID output', 'B§PID_I_Robust': 'PID I', 'V§Shock_financialcrisis': 'Crisis shock', 'V§Shock_covid': 'Covid shock', 'L§Supply_consumption': 'Supply goods', 'L§Demand_consumption': 'Demand goods', 'I§Mortgages': 'Mortgages', 'B§Mortgage_interest': 'Mortgage interest', 'Interest_Rates': 'Interest rates', 'Incomeactual': 'Income (historical)', 'V§Construction_cost': 'Construction cost',
 };
 const short = (e: Element) => DISPLAY[e.name] ?? e.name.split('§').pop()!.replace(/_/g, ' ');
@@ -46,7 +46,7 @@ function ElementView({ e, state, selected, pick, menu }: { e: Element; state: st
 /** Element label: its display name (letter + subscript, elementNames), its formula symbol (KaTeX), or both (Labels switch). */
 function ElementLabel({ e, x, y, anchor }: { e: Element; x: number; y: number; anchor: 'start' | 'middle' }) {
   const { mode, symbols } = useContext(LabelCtx), n = NAMES[e.name], sym = symbols[e.name];
-  const name = <text x={x} y={y} textAnchor={anchor}>{n ? <>{n.letter}<tspan className="el-sub" baselineShift="sub">{n.sub}</tspan></> : short(e)}<title>{`${n ? namePlain(e.name) + ' · ' : ''}${e.name}`}</title></text>;
+  const name = <text x={x} y={y} textAnchor={anchor}>{n ? <>{n.letter}<tspan className="el-sub" baselineShift="sub">{n.sub}</tspan></> : short(e)}<title>{`${n ? namePlain(e.name) + ' · ' : ''}${e.name}${e.role?.startsWith('Netlist, as simulated') || e.role?.startsWith('Drawn as a capacitor') ? '\n' + e.role : ''}`}</title></text>;
   if (mode === 'names' || !sym) return <g className="el-label">{name}</g>;
   // both: one line, name and symbol (L_rent : h_h), so the label stays as low as a name
   const nt = nameTex(e.name), W = mode === 'both' ? 360 : 240, fx = anchor === 'start' ? x : x - W / 2;

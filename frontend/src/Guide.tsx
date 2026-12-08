@@ -269,7 +269,7 @@ export function Coach({ step, sub, busy, onShow, onContinue, onNext, onExit }: {
   </>;
 }
 
-/** The two problems, drawn: a house under the water line (mortgage above the value), and a ladder whose rungs move apart. */
+/** The two problems, drawn: a house under the water line (mortgage above the value), and the housing ladder (fixed stock). */
 export function Figure({ kind, small }: { kind: 'underwater' | 'ladder'; small?: boolean }) {
   const cls = `problem-fig fig${small ? ' small' : ''}`;
   // The two figures of the landing page (economicsystemsandcontrol.com, 24 Nov 2026): the CBS house price index 2006-2014
@@ -288,26 +288,66 @@ export function Figure({ kind, small }: { kind: 'underwater' | 'ladder'; small?:
 <text x="242.0" y="58.4" fill="#c0392b" fontWeight="600">underwater</text>
 <text x="306.2" y="125.9" fill="#c0392b" fontWeight="600">−21%</text>
 </svg>;
-  return <svg className={cls} viewBox="0 0 380 150" role="img" aria-label="Housing ladder from social rent to a detached house: with a starter subsidy one household climbs up, and without new homes another drops down">
-<defs><marker id="fg-ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3f9a1f"/></marker>
-<marker id="fg-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker></defs>
-<line x1="168" y1="12" x2="168" y2="140" stroke="#a7aeab" strokeWidth="2.5"/><line x1="218" y1="12" x2="218" y2="140" stroke="#a7aeab" strokeWidth="2.5"/>
-<line x1="168" y1="30" x2="218" y2="30" stroke="#a7aeab" strokeWidth="2.5"/>
-<g transform="translate(150,29) scale(1.15) translate(-145,-29)"><path d="M134,29 V19 L145,11 L156,19 V29 Z" fill="#7f8c87"/><rect x="137" y="21" width="4" height="4" fill="#fff"/><rect x="149" y="21" width="4" height="4" fill="#fff"/><rect x="143" y="23" width="4" height="6" fill="#fff"/></g>
-<line x1="168" y1="54" x2="218" y2="54" stroke="#a7aeab" strokeWidth="2.5"/>
-<g transform="translate(150,53) scale(1.15) translate(-145,-53)"><path d="M134,53 V44 L139,38 L144,44 L149,38 L154,44 V53 Z" fill="#7f8c87"/><rect x="137.5" y="48" width="3" height="5" fill="#fff"/><rect x="147.5" y="48" width="3" height="5" fill="#fff"/></g>
-<line x1="168" y1="78" x2="218" y2="78" stroke="#a7aeab" strokeWidth="2.5"/>
-<g transform="translate(150,77) scale(1.15) translate(-145,-77)"><path d="M134,77 V69 L141,63 L148,69 V77 Z" fill="#7f8c87"/><rect x="139.5" y="72" width="3" height="5" fill="#fff"/></g>
-<line x1="168" y1="102" x2="218" y2="102" stroke="#a7aeab" strokeWidth="2.5"/>
-<g transform="translate(150,101) scale(1.15) translate(-145,-101)"><rect x="134" y="87" width="16" height="14" fill="#7f8c87"/><rect x="137" y="90" width="3" height="3" fill="#fff"/><rect x="144" y="90" width="3" height="3" fill="#fff"/><rect x="140.5" y="95" width="3" height="6" fill="#fff"/></g>
-<line x1="168" y1="126" x2="218" y2="126" stroke="#a7aeab" strokeWidth="2.5"/>
-<g transform="translate(150,125) scale(1.15) translate(-145,-125)"><rect x="134" y="107" width="16" height="18" fill="#7f8c87"/><rect x="137" y="110" width="3" height="3" fill="#fff"/><rect x="137" y="115" width="3" height="3" fill="#fff"/><rect x="137" y="120" width="3" height="3" fill="#fff"/><rect x="143" y="110" width="3" height="3" fill="#fff"/><rect x="143" y="115" width="3" height="3" fill="#fff"/><rect x="143" y="120" width="3" height="3" fill="#fff"/></g>
-<circle cx="207" cy="61" r="3.3" fill="#3f9a1f"/><path d="M203,66 h8 l-1,7 h-6 z" fill="#3f9a1f"/><path d="M204,73 l-1.5,5 M210,73 l1.5,5" stroke="#3f9a1f" strokeWidth="2.2" strokeLinecap="round"/><path d="M211,67 l4,-6" stroke="#3f9a1f" strokeWidth="2" strokeLinecap="round"/>
-<circle cx="180" cy="85" r="3.3" fill="#8a5a12"/><path d="M176,90 h8 l-1,7 h-6 z" fill="#8a5a12"/><path d="M177,97 l-1.5,5 M183,97 l1.5,5" stroke="#8a5a12" strokeWidth="2.2" strokeLinecap="round"/>
-<path d="M226,99 C246,95 246,82 226,76" fill="none" stroke="#3f9a1f" strokeWidth="1.8" markerEnd="url(#fg-ag)"/>
-<path d="M180,66 C166,72 166,82 176,84" fill="none" stroke="#c0392b" strokeWidth="1.6" strokeDasharray="3 2" markerEnd="url(#fg-ar)"/>
-<text x="252" y="80" fill="#3f9a1f" fontWeight="600">starter subsidy:</text><text x="252" y="93" fill="#3f9a1f">one climbs up</text>
-<text x="252" y="112" fill="#c0392b" fontWeight="600">no new homes:</text><text x="252" y="125" fill="#c0392b">another drops down</text>
+  // the housing ladder v3 (Jesse, 7 Dec 2026, from his TikZ: CPB Lecture 2026 slide 8, CPB 2026 Perspectief): a fixed stock
+  // of rungs, support lifts one household to a rung the other then does not get, households without a rung wait at the foot
+  return <svg className={cls + ' ladder'} viewBox="0 0 380 240" fontSize="11" role="img" aria-label="Housing ladder: a fixed stock of homes, one household per rung. With support one household climbs to the rung; without new homes the other does not get it and stays below; households without a rung wait at the foot of the ladder.">
+<defs><marker id="lad-up" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker></defs>
+<line x1="62" y1="214" x2="62" y2="24" stroke="#B9C0BD" strokeWidth="3.2" strokeLinecap="round"/>
+<line x1="119.0" y1="214" x2="119.0" y2="24" stroke="#B9C0BD" strokeWidth="3.2" strokeLinecap="round"/>
+<line x1="62" y1="198.8" x2="119.0" y2="198.8" stroke="#B9C0BD" strokeWidth="2.4" strokeLinecap="round"/>
+<line x1="62" y1="160.8" x2="119.0" y2="160.8" stroke="#B9C0BD" strokeWidth="2.4" strokeLinecap="round"/>
+<line x1="62" y1="122.8" x2="119.0" y2="122.8" stroke="#B9C0BD" strokeWidth="2.4" strokeLinecap="round"/>
+<line x1="62" y1="84.8" x2="119.0" y2="84.8" stroke="#B9C0BD" strokeWidth="2.4" strokeLinecap="round"/>
+<line x1="62" y1="46.8" x2="119.0" y2="46.8" stroke="#B9C0BD" strokeWidth="2.4" strokeLinecap="round"/>
+<rect x="25.9" y="170.3" width="19.0" height="26.6" fill="#6E7F86"/>
+<rect x="29.7" y="186.6" width="3.8" height="3.8" fill="#fff"/>
+<rect x="29.7" y="179.0" width="3.8" height="3.8" fill="#fff"/>
+<rect x="29.7" y="172.2" width="3.8" height="3.8" fill="#fff"/>
+<rect x="38.1" y="186.6" width="3.8" height="3.8" fill="#fff"/>
+<rect x="38.1" y="179.0" width="3.8" height="3.8" fill="#fff"/>
+<rect x="38.1" y="172.2" width="3.8" height="3.8" fill="#fff"/>
+<rect x="22.1" y="139.9" width="22.8" height="19.0" fill="#6E7F86"/>
+<rect x="25.9" y="144.8" width="3.8" height="3.8" fill="#fff"/>
+<rect x="32.0" y="144.8" width="3.8" height="3.8" fill="#fff"/>
+<rect x="38.1" y="144.8" width="3.8" height="3.8" fill="#fff"/>
+<path d="M25.9,120.9 L25.9,109.5 L35.4,100.8 L44.9,109.5 L44.9,120.9 Z" fill="#6E7F86"/>
+<rect x="33.9" y="114.1" width="3.4" height="6.8" fill="#fff"/>
+<path d="M18.3,82.9 L18.3,71.5 L25.9,63.9 L33.5,71.5 L41.1,63.9 L48.7,71.5 L48.7,82.9 Z" fill="#6E7F86"/>
+<rect x="24.0" y="76.1" width="3.4" height="6.8" fill="#fff"/>
+<rect x="39.2" y="76.1" width="3.4" height="6.8" fill="#fff"/>
+<path d="M16.4,44.9 L16.4,31.6 L31.6,19.4 L46.8,31.6 L46.8,44.9 Z" fill="#6E7F86"/>
+<rect x="22.1" y="33.9" width="5.3" height="4.6" fill="#fff"/>
+<rect x="35.8" y="33.9" width="5.3" height="4.6" fill="#fff"/>
+<rect x="29.7" y="37.3" width="3.8" height="7.6" fill="#fff"/>
+<text x="31.6" y="223.5" textAnchor="middle" fontSize="9" fill="#6E7F86">homes</text>
+<circle cx="79.1" cy="175.2" r="4.2" fill="#A9B1B5"/>
+<path d="M72.6,198.8 V186.6 A6.5,6.5 0 0 1 85.6,186.6 V198.8 Z" fill="#A9B1B5"/>
+<circle cx="90.5" cy="61.2" r="4.2" fill="#A9B1B5"/>
+<path d="M84.0,84.8 V72.6 A6.5,6.5 0 0 1 97.0,72.6 V84.8 Z" fill="#A9B1B5"/>
+<circle cx="101.9" cy="23.2" r="4.2" fill="#A9B1B5"/>
+<path d="M95.4,46.8 V34.6 A6.5,6.5 0 0 1 108.4,34.6 V46.8 Z" fill="#A9B1B5"/>
+<circle cx="101.9" cy="99.2" r="4.2" fill="#2E8B57"/>
+<path d="M95.4,122.8 V110.6 A6.5,6.5 0 0 1 108.4,110.6 V122.8 Z" fill="#2E8B57"/>
+<circle cx="79.1" cy="137.2" r="4.2" fill="#B03A2E"/>
+<path d="M72.6,160.8 V148.6 A6.5,6.5 0 0 1 85.6,148.6 V160.8 Z" fill="#B03A2E"/>
+<path d="M128.5,151.3 C147.5,143.7 147.5,124.7 128.5,115.2" fill="none" stroke="#2E8B57" strokeWidth="1.9" markerEnd="url(#lad-up)"/>
+<text x="154.0" y="137.4" textAnchor="middle" fontWeight="700" fill="#2E8B57">€</text>
+<line x1="79.1" y1="132.3" x2="79.1" y2="122.0" stroke="#B03A2E" strokeWidth="1.6" strokeDasharray="3.5 2.8"/>
+<path d="M75.3,119.8 L82.9,112.2 M75.3,112.2 L82.9,119.8" stroke="#B03A2E" strokeWidth="2" strokeLinecap="round"/>
+<circle cx="170.3" cy="192.3" r="4.2" fill="#C3C8CB"/>
+<path d="M163.8,215.9 V203.7 A6.5,6.5 0 0 1 176.8,203.7 V215.9 Z" fill="#C3C8CB"/>
+<circle cx="185.5" cy="192.3" r="4.2" fill="#C3C8CB"/>
+<path d="M179.0,215.9 V203.7 A6.5,6.5 0 0 1 192.0,203.7 V215.9 Z" fill="#C3C8CB"/>
+<circle cx="200.7" cy="192.3" r="4.2" fill="#C3C8CB"/>
+<path d="M194.2,215.9 V203.7 A6.5,6.5 0 0 1 207.2,203.7 V215.9 Z" fill="#C3C8CB"/>
+<circle cx="215.9" cy="192.3" r="4.2" fill="#C3C8CB"/>
+<path d="M209.4,215.9 V203.7 A6.5,6.5 0 0 1 222.4,203.7 V215.9 Z" fill="#C3C8CB"/>
+<line x1="164.6" y1="218.6" x2="223.5" y2="218.6" stroke="#A9B1B5" strokeWidth="0.9"/>
+<path d="M157.0,24 H160.8 V198.8 H157.0" fill="none" stroke="#B9C0BD" strokeWidth="0.9"/>
+<text x="166.5" y="35.3" className="lad-ink"><tspan fontWeight="700">fixed stock</tspan><tspan x="166.5" dy="12" fontSize="9.5">one household per rung</tspan></text>
+<text x="166.5" y="107.5" fill="#2E8B57"><tspan fontWeight="700">support:</tspan> one household<tspan x="166.5" dy="13">climbs to the rung</tspan></text>
+<text x="166.5" y="151.2" fill="#B03A2E"><tspan fontWeight="700">no new homes:</tspan> the other<tspan x="166.5" dy="13">does not get it, stays below</tspan></text>
+<text x="164.6" y="231.6" fontSize="9.5" fill="#7d878b">shortage: no rung at all</text>
 </svg>;
 }
 

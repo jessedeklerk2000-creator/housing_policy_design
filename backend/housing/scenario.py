@@ -322,4 +322,6 @@ def run(s: Scenario) -> dict:
     traces = engine.simulate(lines)
     return {**evaluate(s, traces), "scenario": s.model_dump(), "engine": engine.label(),
             "model_version": MODEL_VERSION, "netlist_sha256": hashlib.sha256(text.encode()).hexdigest(),
-            "netlist": text, "equilibrium": eq}
+            # no comment lines with a local file path in the response (7 Dec 2026: the netlist's header held the author's
+            # own path); the checksum stays that of the full netlist
+            "netlist": "\n".join(l for l in lines if not (l.startswith("*") and "/" in l)), "equilibrium": eq}

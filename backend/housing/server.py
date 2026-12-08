@@ -282,6 +282,21 @@ def create_app(database: Path | None = None) -> FastAPI:
         with SLOTS:
             return bank_run(r)
 
+    # The coupled netlist for LTspice (7 Dec 2026, Jesse: 'copy it and paste it into LTspice'): the same lines ngspice runs,
+    # integrators written as 1 F capacitors and signal sources as voltage nodes (housing/ltspice_export.py). Checked against
+    # ngspice on the default scenario on 7 Dec 2026 (LTspice 24, batch mode: runs in ~4 s, same paths).
+    @app.post("/api/bank/netlist")
+    def bank_netlist_export(r: BankRequest):
+        from fastapi.responses import PlainTextResponse
+        from .bank_netlist import BANK_DEFAULTS, lines
+        from .ltspice_export import export
+        b = {**BANK_DEFAULTS, **r.overrides}
+        if b["shock_scen"] > 0:
+            b.update(covid_scale=0.0, funding_cut=0.0, premium_pp=0.0, income_hist=0.0)
+        L, _ = lines(b, r.alm_on, r.housing_feedback)
+        return PlainTextResponse(export(L, "Housing Policy Lab, ALM model: CPB housing market + banks"), media_type="text/plain",
+                                 headers={"Content-Disposition": 'attachment; filename="alm_model.net"'})
+
     # Portfolio lab, coupled valuation (1 Dec 2026): EV, duration and convexity with the housing market and the desk in
     # the future paths (route 1: simulated moves; route 2: small-signal transfer function at s = r). About 7 s uncached.
     @app.post("/api/bank/portfolio_coupled")

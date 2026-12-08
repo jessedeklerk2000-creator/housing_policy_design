@@ -190,6 +190,14 @@ BANK_DEFAULTS = dict(
     # stays the housing model's). Income is not linked directly: deposits in this model follow the rates, not income.
     pre_arb=0.5,
     gov_step=0.0, gov_year=5.0,  # government subsidy step (model units) and the year it starts
+    # Where the owner-occupier subsidy goes (7 Dec 2026, Jesse): the subsidy source sits between R4 (to the households) and
+    # R6 (to the investors). imp_split = R6 / (R4 + R6); the thesis netlist has 1.289 / 3.222 = 0.40, so about 40% flows
+    # back to the households (consumption jumps) and 60% to the investors. A lower imp_split sends more to the rent flow;
+    # R4 + R6 stays 3.222, so the imputed rent at rest is unchanged. Bank copy only.
+    imp_split=0.10, tau_sav=10.0,   # imp_split: Jesse 7 Dec 2026, 'too much of the subsidy ends up in stuff, not in the rent flows' (thesis 0.40)
+    # shock_gain (7 Dec 2026, Jesse, for the demo: 'the historical shocks are in no proportion to the banks' rate changes'):
+    # multiplies the Covid shock and the crisis's credit cut (credit_supply); 1 = the sourced sizes
+    shock_gain=1.0,
     # Mortgage interest deduction (hypotheekrenteaftrek, Jesse 7 Dec 2026: 'frame the subsidy step as the deduction going up
     # or down, and see what happens in the bank books'). hra_pp = change of the deduction rate (pp) from hra_year on, phased
     # in over hra_ramp years. The deduction lowers what households pay after tax: net rate = coupon x (1 - deduction rate),
@@ -230,7 +238,7 @@ BANK_DEFAULTS = dict(
     hist_subsidy=1.0,      # historical owner-occupied subsidy path of the main model (x1; 0 switches it off), 24 Nov 2026
 )
 P_START = 90.64  # house price at the equilibrium start (I(Construction_cost)) without the historical subsidy
-P_PER_SUBSIDY = 12.2516  # start price rises linearly with the historical subsidy scale (measured 24 Nov 2026: x1 102.90, x2 115.15, x5 151.88)
+P_PER_SUBSIDY = 14.545  # start price rises linearly with the historical subsidy scale (7 Dec 2026: refitted for imp_split 0.10, index 100.00 at x1; was 12.2516)
 
 
 def equilibrium(b: dict) -> dict:
@@ -426,7 +434,11 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         # the gap (relationship banking: firms keep their house bank for years, Ongena & Smith 2001, J. Financial Economics
         # 61:449-475; incumbency advantage, Allen, Clark & Houde 2019). comp_loyal is a DEMO VALUE (Claude's choice).
         S("sfe", f"{g('competitor')}*({g('comp_loyal')}*{e['cf0']!r}+(1-{g('comp_loyal')})*I(bk_sf))"),
-        S("fdem", f"max(1-{fb}*{g('eta_firm')}*((1-I(bk_sfe))*I(bk_rf)+I(bk_sfe)*I(bk_rfc)-{e['rf0']!r})*100,0.2)"),
+        # firms borrow in proportion to their sales (7 Dec 2026, for the demo: Covid must reach the banks' firm lending): the
+        # consumption the netlist's households pay the firms, against its start; 1:1 is Claude's choice
+        S("cons0", f"idt(I(Consumption)*(u(time-{T0!r})-u(time-{T0 + 0.5!r})))/max(idt(u(time-{T0!r})-u(time-{T0 + 0.5!r})),1e-9)"),
+        S("frev", f"1+u(time-{T0 + 0.5!r})*(I(Consumption)/max(I(bk_cons0),1e-6)-1)"),
+        S("fdem", f"max(1-{fb}*{g('eta_firm')}*((1-I(bk_sfe))*I(bk_rf)+I(bk_sfe)*I(bk_rfc)-{e['rf0']!r})*100,0.2)*max(I(bk_frev),0.2)"),
         S("fl_me", f"{v['firm_new0'] * e['kF']!r}*(1-I(bk_sfe))*I(bk_lsf)*I(bk_fdem)"),
         S("fl_c", f"{v['firm_new0'] * e['kF']!r}*I(bk_sfe)*I(bk_lsfc)*I(bk_fdem)"),
         "B§Firm_book_flow 0 0 I=I(bk_fl_me)-I(Firm_repayment)",                    # drawn: Net firm lending
@@ -478,10 +490,20 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("lnew", f"-{g('soft')}*ln(exp(-{g('ltv_cap')}/{g('soft')})+exp(-I(bk_lti)/{g('soft')}))"),
         *_ladder(b, e, g, S),
         *_ladder(b, e, g, S, "c"),
-        f"B§Deposit_flow 0 0 I=({g('Dep0')}*(1+{g('eta_dep')}*(I(bk_rs)-{g('rs0')}-(I(bk_rmk)-{g('r_mkt')})-I(bk_dcs))*100)-I(bk_Dep))/{g('tau_dep')}-(I(bk_psav)-{g('pre_free')})*I(bk_D)*I(bk_Dep)/(I(bk_Dep)+I(bk_Depc))",  # vs the market rate; - savings used to prepay  # drawn: Inflow
+        # the households' savings port (7 Dec 2026, Jesse: 'when the subsidy changes, the savings must move'): what households
+        # save beyond their start flow I(L8) builds up in the deposits (both banks, by their start deposits)
+        S("w0", f"u(time-{T0!r})-u(time-{T0 + 0.5!r})"),
+        S("sav0", "idt(I(L8)*I(bk_w0))/max(idt(I(bk_w0)),1e-9)"),
+        # households spend part of their extra savings (tau_sav years; 10, Claude's choice): the pile levels off instead of
+        # growing forever (without it, deposits went 110 -> 274 with the CBS income path and lending drifted)
+        S("Ssav", f"idt((I(L8)-I(bk_sav0))*u(time-{T0 + 0.5!r})-I(bk_Ssav)/{g('tau_sav')})/{YR}"),
+        f"B§Deposit_flow 0 0 I=({g('Dep0')}*(1+{g('eta_dep')}*(I(bk_rs)-{g('rs0')}-(I(bk_rmk)-{g('r_mkt')})-I(bk_dcs))*100)+{v['Dep0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*I(bk_Ssav)-I(bk_Dep))/{g('tau_dep')}-(I(bk_psav)-{g('pre_free')})*I(bk_D)*I(bk_Dep)/(I(bk_Dep)+I(bk_Depc))",  # vs the market rate; - savings used to prepay  # drawn: Inflow
         S("Dep", f"{g('Dep0')}+idt(I(Deposit_flow))/{YR}"),                 # drawn: Deposits (capacitor)
         # lending supply (26 Nov 2026): the bank lends credit_supply % less per 1% of funding lost (Khwaja & Mian 2008)
-        S("lsf", f"max(1-{fb}*{g('credit_supply')}*(1-(I(bk_Dep)+I(bk_W))/{v['Dep0'] + v['W0']!r}),0.2)"),
+        # capped at 1 (7 Dec 2026): losing funding tightens credit (Khwaja & Mian); extra deposits do not loosen it (without
+        # the cap a subsidy step ran away: more saving -> more deposits -> more lending -> higher prices -> ...)
+        # funding LOST (7 Dec 2026): other banks' withdrawal + deposits below their start; growing deposits do not hide a crisis
+        S("lsf", f"min(max(1-{fb}*{v['credit_supply'] * v['shock_gain']!r}*(({g('W0')}-I(bk_W))+max({g('Dep0')}-I(bk_Dep),0))/{v['Dep0'] + v['W0']!r},0.2),1)"),
         S("cash", "I(bk_Dep)+I(bk_E)+I(bk_W)-I(bk_M)-I(bk_Lf)"),
         # ---- competitor bank (B3; competitor=0: all of it zero)
         # its own rate, fixed: 0.3 pp below the bank's start rate (it has no ALM desk). Tied to the bank's rate, it followed the
@@ -500,7 +522,7 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         # u3c, its firm-loan rate at the 10-year point: u1c - 0.49 pp + (10-yr move - 30-yr move) + its step (My Bank's rule)
         S("rfc", f"I(bk_rmc)+{e['rf0'] - e['rm0']!r}+I(bk_rfr10)-{v['r_mkt'] + v['tp10']!r}-(I(bk_rfr30)-{v['r_mkt'] + v['tp30']!r})-{lab('comp_rm_pp')}+{lab('comp_rf_pp')}"),  # its mortgage-rate choice stays on mortgages (3 Dec 2026), as at My Bank
         S("sc", f"{g('competitor')}/(1+exp(-({e['a0']!r}+{e['beta']!r}*100*(I(bk_rm)-I(bk_rmc)))))"),   # its share of new lending
-        S("lsfc", f"max(1-{fb}*{g('credit_supply')}*{v['Wc0'] / (v['Depc0'] + v['Wc0'])!r}*{g('funding_cut')}*I(bk_shape),0.2)"),
+        S("lsfc", f"max(1-{fb}*{v['credit_supply'] * v['shock_gain']!r}*{v['Wc0'] / (v['Depc0'] + v['Wc0'])!r}*{g('funding_cut')}*I(bk_shape),0.2)"),
         # + switching at rate reset (2 Dec 2026: from the ladders): each bank's oldest vintage resets (a x B_N a year) and its
         #   customers choose a bank by s_c; within the fixed period they stay (the penalty takes away the gain of leaving)
         "B§Comp_flow 0 0 I=" + f"I(bk_sce)*I(bk_theta)*I(bk_V)*I(bk_lnew)*I(bk_lsfc)-I(bk_theta)*I(bk_Mc)-I(bk_Mc)/{b['T_amort']!r}+I(bk_sce)*{N_VINT / b['T_fix']!r}*I(bk_B{N_VINT})-(1-I(bk_sce))*{N_VINT / b['T_fix']!r}*I(bk_Bc{N_VINT})",
@@ -509,7 +531,7 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         "B§Comp_firm_flow 0 0 I=" + f"I(bk_fl_c)-I(bk_Lfc)/{g('T_firm')}",          # its firm book: new loans - repayment
         S("Lfc", f"{e['Lfc0']!r}+idt(I(Comp_firm_flow))/{YR}"),
         # the competitor's savings: start + what my savers move to it after its savings-rate step (one-year lag)
-        f"B§Comp_dep_flow 0 0 I={g('competitor')}*({g('Dep0')}*{g('eta_dep')}*I(bk_dcs)*100-(I(bk_Depc)-{g('Depc0')}))/{g('tau_dep')}-{g('competitor')}*(I(bk_psav)-{g('pre_free')})*I(bk_D)*I(bk_Depc)/(I(bk_Dep)+I(bk_Depc))",
+        f"B§Comp_dep_flow 0 0 I={g('competitor')}*({g('Dep0')}*{g('eta_dep')}*I(bk_dcs)*100+{v['Depc0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*I(bk_Ssav)-(I(bk_Depc)-{g('Depc0')}))/{g('tau_dep')}-{g('competitor')}*(I(bk_psav)-{g('pre_free')})*I(bk_D)*I(bk_Depc)/(I(bk_Dep)+I(bk_Depc))",
         S("Depc", f"{g('competitor')}*{g('Depc0')}+idt(I(Comp_dep_flow))/{YR}"),
         S("rsc", "I(bk_rs)+I(bk_dcs)"),                                      # its savings rate: mine + its step
         S("cashc", "I(bk_Depc)+I(bk_Ec)+I(bk_Wc)-I(bk_Mc)-I(bk_Lfc)"),
@@ -553,7 +575,10 @@ def lines(b: dict, alm_on: bool = True, housing_feedback: bool = True) -> tuple[
     t_gov = T0 + YR * b["gov_year"]
     out = []
     for l in base:
-        if l.startswith("V§Shock_financialcrisis "):
+        if l.startswith("V§Shock_covid ") and b["shock_gain"] != 1.0 and "PULSE(" in l:   # shock_gain on the Covid pulse
+            head, _, rest = l.partition("PULSE("); nums = rest.rstrip(")").split()
+            nums[1] = repr(float(nums[1]) * b["shock_gain"]); l = f"{head}PULSE({' '.join(nums)})"
+        elif l.startswith("V§Shock_financialcrisis "):
             l = l.split("PWL(")[0] + "PWL(0 0 1 0)"  # crisis comes from other banks, not from the firms
         elif l.startswith("I§Mortgages "):
             # the whole market's new lending (both banks; without the competitor D = M and lsfm = lsf, as before)
@@ -567,13 +592,17 @@ def lines(b: dict, alm_on: bool = True, housing_feedback: bool = True) -> tuple[
             l = "B§Mortgage_interest N007 0 I=I(Mortgage_debt)*I(Mortgage_rate_ALM)"
         elif l.startswith("I8 "):  # firm-loan port: the netlist's credit path stays as the crisis clock only
             pwl = l.split(None, 3)[3]
-            out.append(f"I§Crisis_timing 0 0 {pwl}")
+            # a 1-ohm load (7 Dec 2026): LTspice drops a current source shorted 0-0 ("both pins shorted"), ngspice keeps it
+            out += [f"I§Crisis_timing 0 NCT {pwl}", "R§Crisis_load NCT 0 1"]
             l = f"B§Firm_loans 0 N008 I=(I(bk_fl_me)+I(bk_fl_c))/{e['kF']!r}"   # the market's new firm loans (index: My Bank's units without the competitor)
         elif l.startswith("B5 "):  # firm-loan interest floats with the loan rate and the firm-loan stock
             l = (f"B5 N001 N003 I=10*(I(bk_Lf)*(1+{fb}*(I(bk_rf)/{e['rf0']!r}-1))+I(bk_Lfc)*(1+{fb}*(I(bk_rfc)/{e['rf0']!r}-1)))"
                  f"/{b['Lf0'] + e['Lfc0']!r}+0.001*idt(I(I1))")   # both banks' firm loans
         elif l.startswith("B2 "):
             l = f"B2 0 N011 I=5*I(bk_rs)/{e['rs0']!r}+0.000*idt(I(V4))"   # savings interest follows the savings rate
+        elif l.split()[:1] in (["R4"], ["R6"]):   # the subsidy divider (imp_split, see BANK_DEFAULTS)
+            n = l.split(); tot = 1.933 + 1.289
+            l = f"{n[0]} {n[1]} {n[2]} {tot * (1 - b['imp_split']) if n[0] == 'R4' else tot * b['imp_split']!r}"
         elif l.startswith("I§Owner_occupied_subsidies "):
             # historical subsidy path stays (x hist_subsidy); the user's step is a second source on the same node
             out.append(f"I§Gov_step 0 N031 PWL(0 0 {t_gov:.3f} 0 {t_gov + 3:.3f} {b['gov_step']!r})")
@@ -637,7 +666,7 @@ def simulate(overrides: dict | None = None, alm_on: bool = True, housing_feedbac
         s = Scenario(**_scen(b))
         try:
             run_result = {**evaluate(s, {k: v for k, v in tr.items() if k != "covid"}), "scenario": s.model_dump(), "engine": "ngspice (PySpice), bank netlist",
-                          "model_version": "bank-netlist-experimental", "netlist_sha256": "", "netlist": ""}
+                          "model_version": "bank-netlist-experimental", "netlist_sha256": "", "netlist": "\n".join(l for l in L if not (l.startswith("*") and "/" in l))}  # the netlist as run, for the breadboard tooltips (no file-path comments)
         except ValueError:  # a run that breaks down has non-finite values; the canvas then shows no values
             run_result = None
         if run_result:  # ratios and rates in percent on the canvas (Tier 1 16.3, not 0.163); r = the Tier 1 target
@@ -753,7 +782,7 @@ def _portfolio(tr: dict, b: dict, grid: np.ndarray, t: np.ndarray, valid: np.nda
 RANGES = {"funding_cut": (0.0, 1.0), "premium_pp": (0.0, 4.0), "k_rate": (1.0, 900.0),
           "Kp_ftp": (0.0, 1.0), "Ki_ftp": (0.0, 1.0), "Kp_s": (0.0, 3.0), "Ki_s": (0.0, 3.0),
           "uw_mobility": (0.0, 0.5), "theta0": (0.03, 0.10), "sigma_ltv": (0.25, 0.6),
-          "gov_step": (-20.0, 20.0), "gov_year": (1.0, 25.0), "hra_pp": (-52.0, 52.0), "hra_year": (1.0, 25.0), "hra_ramp": (0.0, 10.0), "covid_scale": (0.0, 2.0), "hist_subsidy": (0.0, 10.0),
+          "gov_step": (-60.0, 60.0), "shock_gain": (1.0, 5.0), "gov_year": (1.0, 25.0), "hra_pp": (-52.0, 52.0), "hra_year": (1.0, 25.0), "hra_ramp": (0.0, 10.0), "covid_scale": (0.0, 2.0), "hist_subsidy": (0.0, 10.0),
           "credit_supply": (0.0, 1.5), "k_credit": (0.0, 400.0), "eta_firm": (0.0, 0.30),
           "step_rm_pp": (-2.0, 2.0), "step_rs_pp": (-2.0, 2.0), "step_rf_pp": (-2.0, 2.0), "comp_rm_pp": (-2.0, 2.0), "comp_rs_pp": (-2.0, 2.0), "step_year": (1.0, 25.0), "ceo_t1_pp": (-4.0, 4.0), "ceo_nsfr_pp": (-30.0, 30.0), "ceo_c_t1_pp": (-4.0, 4.0), "T_fix": (3.0, 30.0), "comp_rf_pp": (-2.0, 2.0), "comp_Lf0": (0.0, 40.0), "fixed_book": (0.0, 1.0), "pre_port": (0.0, 1.0), "pre_beta": (0.0, 5.0),
           "competitor": (0.0, 1.0), "shock_scen": (0.0, 6.0), "par_pp": (-3.0, 3.0), "par_year": (0.0, 25.0), "income_hist": (0.0, 2.0), "shock_year": (1.0, 25.0), "comp_desk": (0.0, 1.0), "Kp_c": (0.0, 3.0), "Ki_c": (0.0, 3.0), "Kp_ftp_c": (0.0, 1.0), "Ki_ftp_c": (0.0, 1.0), "comp_t1_target_pct": (0.0, 14.0), "comp_gap_pp": (0.0, 1.0), "comp_share_per_pp": (0.0, 3.0), "comp_loyal": (0.0, 1.0), "loss_crisis": (0.0, 0.02), "desk_nii": (0.0, 1.0), "Kp_nii": (0.0, 0.2), "Ki_nii": (0.0, 0.2), "alco_nii_pct": (-30.0, 30.0), "t1_floor_pct": (6.0, 20.0), "nsfr_floor_pct": (100.0, 150.0), "Kc_t1": (0.0, 50.0), "Kc_nsfr": (0.0, 2.0)}

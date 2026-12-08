@@ -33,12 +33,12 @@ interface BankRun {
 }
 
 // Defaults = bank_netlist.BANK_DEFAULTS (demo choices). Ranges = bank_netlist.RANGES.
-const DEF = { ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 0, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 110, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, hra_pp: 0, hra_year: 5, hra_ramp: 1, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2, desk_nii: 0, alco_nii_pct: 0, t1_floor_pct: 12, nsfr_floor_pct: 115, Kp_nii: 0.1, Ki_nii: 0.1 };
+const DEF = { shock_gain: 3, comp_loyal: 0.5, ceo_t1_pp: 0, ceo_nsfr_pp: 0, ceo_c_t1_pp: 0, step_rm_pp: 0, step_rs_pp: 0, step_rf_pp: 0, comp_rm_pp: 0, comp_rs_pp: 0, comp_rf_pp: 0, step_year: 3, comp_desk: 0, comp_t1_target_pct: 8, Kp_c: 0.5, Ki_c: 0.5, Kp_ftp_c: 0.125, Ki_ftp_c: 0.125, funding_cut: 0.5, premium_pp: 1.9, k_rate: 110, Kp_ftp: 0.05, Ki_ftp: 0.05, Kp_s: 0.20, Ki_s: 0.20, uw_mobility: 0.22, theta0: 0.06, sigma_ltv: 0.45, gov_step: 0, gov_year: 5, covid_scale: 1, hist_subsidy: 1, credit_supply: 0.6, k_credit: 110, eta_firm: 0.10, competitor: 0, comp_gap_pp: 0.3, comp_share_per_pp: 1.0, shock_scen: 0, shock_year: 3, income_hist: 2, desk_nii: 0, alco_nii_pct: 0, t1_floor_pct: 12, nsfr_floor_pct: 115, Kp_nii: 0.1, Ki_nii: 0.1 };
 type Params = typeof DEF;
 type Key = keyof Params;
-const RANGE: Record<Key, [number, number]> = { ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], Kp_ftp_c: [0, 1], Ki_ftp_c: [0, 1], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-20, 20], gov_year: [1, 25], hra_pp: [-37, 15], hra_year: [1, 25], hra_ramp: [0, 10], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 2], desk_nii: [0, 1], alco_nii_pct: [-30, 30], t1_floor_pct: [6, 20], nsfr_floor_pct: [100, 150], Kp_nii: [0, 0.2], Ki_nii: [0, 0.2] };
+const RANGE: Record<Key, [number, number]> = { shock_gain: [1, 5], comp_loyal: [0, 1], ceo_t1_pp: [-4, 4], ceo_nsfr_pp: [-30, 30], ceo_c_t1_pp: [-4, 4], step_rm_pp: [-2, 2], step_rs_pp: [-2, 2], step_rf_pp: [-2, 2], comp_rm_pp: [-2, 2], comp_rs_pp: [-2, 2], comp_rf_pp: [-2, 2], step_year: [1, 25], comp_desk: [0, 1], comp_t1_target_pct: [0, 14], Kp_c: [0, 3], Ki_c: [0, 3], Kp_ftp_c: [0, 1], Ki_ftp_c: [0, 1], funding_cut: [0, 1], premium_pp: [0, 4], k_rate: [1, 900], Kp_ftp: [0, 1], Ki_ftp: [0, 1], Kp_s: [0, 3], Ki_s: [0, 3], uw_mobility: [0, 0.5], theta0: [0.03, 0.10], sigma_ltv: [0.25, 0.6], gov_step: [-60, 60], gov_year: [1, 25], covid_scale: [0, 2], hist_subsidy: [0, 10], credit_supply: [0, 1.5], k_credit: [0, 400], eta_firm: [0, 0.3], competitor: [0, 1], comp_gap_pp: [0, 1], comp_share_per_pp: [0, 3], shock_scen: [0, 6], shock_year: [1, 25], income_hist: [0, 2], desk_nii: [0, 1], alco_nii_pct: [-30, 30], t1_floor_pct: [6, 20], nsfr_floor_pct: [100, 150], Kp_nii: [0, 0.2], Ki_nii: [0, 0.2] };
 // income_hist is always sent: the backend's own default is 0 (flat income), so a default-valued 1 or 2 never reached it (2 Dec 2026)
-const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => k === 'income_hist' || k === 'comp_desk' || Math.abs(p[k] - DEF[k]) > 1e-9)  /* comp_desk: its default (0) differs from the backend's (4 Dec 2026) */.map(k => [k, p[k]]));
+const overrides = (p: Params) => Object.fromEntries((Object.keys(DEF) as Key[]).filter(k => k === 'income_hist' || k === 'comp_desk' || k === 'shock_gain' || Math.abs(p[k] - DEF[k]) > 1e-9)  /* comp_desk: its default (0) differs from the backend's (4 Dec 2026) */.map(k => [k, p[k]]));
 const YEAR0 = 1996.46;  // calendar year of run year 0 (scenario.YEAR_AT_RAW_ZERO)
 
 type Compare = 'none' | 'off' | 'blind';
@@ -130,7 +130,7 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
     case 'reporting': return <><p className="eyebrow">Sensor · measured output y</p><h3>ALM Reporting</h3>
       <p className="muted small">Turns the cash flow projections of the bank inside the Economy box into financial reports: the Tier 1 capital ratio (solvency) and the NSFR (liquidity); the loan-to-deposit ratio is reported as well.</p>
       <table className="bk-table"><tbody>
-        <tr><td>Mortgages (long)</td><td>{f(now('I(Bk_m)'), 1)}</td></tr><tr><td>Firm loans (short)</td><td>{f(now('I(Bk_lf)'), 1)}</td></tr>
+        <tr><td>Mortgages (long)</td><td>{f(now('I(Bk_m)'), 1)}</td></tr><tr><td>Loans (short)</td><td>{f(now('I(Bk_lf)'), 1)}</td></tr>
         <tr><td>Deposits</td><td>{f(now('I(Bk_dep)'), 1)}</td></tr><tr><td>Deposits of other banks</td><td>{f(now('I(Bk_w)'), 1)}</td></tr>
         <tr><td>Equity</td><td>{f(now('I(Bk_e)'), 2)}</td></tr><tr><td>Tier 1</td><td>{f(now('I(Bk_t1)'), 1)}%</td></tr><tr><td>Available stable funding (ASF)</td><td>{f(now('I(Bk_asf)'), 1)}</td></tr><tr><td>Required stable funding (RSF)</td><td>{f(now('I(Bk_rsf)'), 1)}</td></tr><tr><td>NSFR = ASF / RSF</td><td>{f(now('I(Bk_nsfr)'), 1)}%</td></tr><tr><td>Loan-to-deposit</td><td>{f(now('I(Bk_ltf)'), 1)}%</td></tr>
       </tbody></table><p className="muted small">Illustrative units; the mortgage book starts at 100. Values at the canvas's year.</p></>;
@@ -155,11 +155,7 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
       <Knob label="Historical subsidy" hint="The owner-occupied subsidy path of the main model; 0 switches it off." value={p.hist_subsidy} k="hist_subsidy" step={0.5} format={x => `× ${f(x, 1)}`} set={set}/>
       <Knob label="Subsidy change" hint="Step in the owner-occupied subsidy (model units)." value={p.gov_step} k="gov_step" step={1} format={x => `${x > 0 ? '+' : ''}${f(x, 0)}`} set={set}/>
       <Knob label="From" hint="When the step starts (half a year to build up)." value={p.gov_year} k="gov_year" step={0.5} format={x => (YEAR0 + x).toFixed(1)} set={set}/>
-      <h4>Mortgage interest deduction</h4>
-      <p className="muted small">The deduction lowers what owners pay after tax: net rate = mortgage rate × (1 − deduction rate). A lower deduction acts on house prices as a higher mortgage rate; the bank's own rate does not change, but it sees lower home values (higher loan-to-value, risk weights, losses) and less new lending. Runs in a calm economy (no crisis, no Covid, flat income, no historical subsidy), so what moves is the deduction's effect alone.</p>
-      <Knob label="Deduction rate" hint="Today's maximum is 37%. History: 52% until 2013, cut by 0.5 pp a year from 2014 and 3 pp a year from 2020 to 37.05% in 2023. 0% = abolished." value={p.hra_pp} k="hra_pp" step={1} format={x => `${f(37 + x, 0)}%${x ? ` (${x > 0 ? '+' : ''}${f(x, 0)} pp)` : ''}`} set={set}/>
-      {p.hra_pp !== 0 && <><Knob label="From" hint="When the change starts." value={p.hra_year} k="hra_year" step={0.5} format={x => (YEAR0 + x).toFixed(1)} set={set}/>
-      <Knob label="Phased in over" hint="0 = at once; the real cut from 52% to 37% took ten years." value={p.hra_ramp} k="hra_ramp" step={1} format={x => `${f(x, 0)} yr`} set={set}/></>}</>;
+      <p className="muted small">The subsidy holds every tax advantage of owning, the mortgage interest deduction too (CPB).</p></>;
     default: return <><p className="eyebrow">System</p><h3>Economy</h3>
       <p className="muted small">The housing netlist of the rest of the site (a separate copy) with the bank added. The desk's mortgage rate replaces its fixed interest-rate input; the savings rate drives its savings interest.</p>
       <Toggle label="Mortgage rate reaches the housing market" on={fb} set={setFb}/>
@@ -167,7 +163,7 @@ function Panel({ part, p, set, alm, setAlm, fb, setFb, run }: { part: Part; p: P
       <Knob label="Strength of the credit channel" hint="How much tighter lending lowers house prices. 110: 0.75% lower price per 1% less mortgage debt in the long run, as DNB Occasional Studies 13-2 (2015) finds for a lower LTV limit." value={p.k_credit} k="k_credit" step={5} format={x => f(x, 0)} set={set}/>
       <Knob label="Owners that move per year" hint="Movers repay and borrow again at today's value." value={p.theta0} k="theta0" step={0.005} format={x => `${f(x * 100, 1)}%`} set={set}/>
       <Knob label="Underwater owners move less" hint="ESB 2017: 22% less." value={p.uw_mobility} k="uw_mobility" step={0.01} format={x => `${Math.round(x * 100)}% less`} set={set}/>
-      <Knob label="Firms borrow less when the loan rate rises" hint="Fewer new firm loans per percentage point above the start rate." value={p.eta_firm} k="eta_firm" step={0.01} format={x => `${Math.round(x * 100)}% per pp`} set={set}/>
+      <Knob label="Firms borrow less when the loan rate rises" hint="Fewer new loans per percentage point above the start rate." value={p.eta_firm} k="eta_firm" step={0.01} format={x => `${Math.round(x * 100)}% per pp`} set={set}/>
       <Knob label="Spread of loan-to-value" hint="Sets the underwater share (17% at the start)." value={p.sigma_ltv} k="sigma_ltv" step={0.01} format={x => f(x, 2)} set={set}/></>;
   }
 }
@@ -187,19 +183,19 @@ function LiveDesk({ p, alm }: { p: Params; alm: boolean }) { return <DeskBoard K
 // endogenous mortgage book (was I§Mortgages), deposits and equity (capacitors with their behavioural sources) and the
 // Tier 1 and loans/funding read-outs. Positions are in the free part of the bank layout (1100 x 700), Claude's choice.
 const RENAME: Record<string, { name: string; type?: string; role: string; trace?: string }> = {
-  'Interest_Rates': { name: 'B§Mortgage_rate_ALM', type: 'bi2', role: 'Netlist: B§Mortgage_rate_ALM (on the nodes of the old fixed Interest_Rates input), I = 0.01033 + 110·(mortgage rate − 3.7% − Δdeduction × mortgage rate)/6 (110: DNB 2023, +2.5 pp → about −14% house price after five years). Turns u₁, the mortgage rate from the ALM Desk (FTP + spread/2, shown here in %), into the netlist\'s interest input; the mortgage interest reads it.', trace: 'I(Bk_rm)' },
+  'Interest_Rates': { name: 'B§Mortgage_rate_ALM', type: 'bi2', role: 'Netlist: B§Mortgage_rate_ALM (on the nodes of the old fixed Interest_Rates input), I = 0.01033 + 110·(book-average coupon − its start)/6: the rate the housing market feels, ×110 so that +2.5 pp gives about −14% house price after five years (DNB 2023). Two elements drain the investors\' node with it: B§Mortgage_interest, the interest households really pay (0.01033 × coupon ÷ start coupon × debt: the money that reaches the banks), and B§Rate_channel, the rest (a calibrated price effect, no money to the banks).', trace: 'I(Bk_rm)' },
   'I§Mortgages': { name: 'B§Mortgages', type: 'bi2', role: 'Netlist: B§Mortgages (replaces the outside input I§Mortgages), I = (θ·V·ℓ − θ·M − M/60)/6. New mortgages: movers repay and borrow again at today\'s house value, within LTV and LTI limits; the netlist\'s Mortgage_debt integrates it.' },
-  'B2': { name: 'B2', role: 'Netlist: B2, I = 5 × savings rate / 1.5%. The savings interest follows u₂, the savings rate from the ALM Desk (FTP − spread/2).' },
-  'B§Mortgage_interest': { name: 'B§Mortgage_interest', role: 'Netlist: B§Mortgage_interest, I = I(Mortgage_debt) × I(Mortgage_rate_ALM): mortgage debt × the rate from the ALM Desk.' },
+  'B2': { name: 'B2', role: 'Netlist: B2, I = 5 × (savings rate × deposits of both banks) ÷ (start savings rate × start deposits): the savings interest the banks pay, scaled to the netlist\'s 5 at the start.' },
+  'B§Mortgage_interest': { name: 'B§Mortgage_interest', role: 'Netlist: B§Mortgage_interest, I = mortgage debt × 0.01033 × (book-average coupon ÷ its start): what households pay the banks. The calibrated price effect of the rate is a separate element, B§Rate_channel.' },
   'I8': { name: 'B§Firm_loans', type: 'bi2', role: 'Netlist: B§Firm_loans (on the nodes of the old I8), I = 30·(1 − 15%·(1 − firm credit/30))·(1 − 10% per pp the firm-loan rate u₃ is above its start, 3.21%). New loans to firms through the firm-loan port; firm credit is the netlist\'s own crisis path.', trace: 'I(Firm_loans)' },
-  'B5': { name: 'B5', role: 'Netlist: B5, I = 10 × (firm loans / 40) × (loan rate / 3.7%). Firm-loan interest, floating: it follows the loan rate from the ALM Desk at once.' },
+  'B5': { name: 'B5', role: 'Netlist: B5, I = 10 × (loans × loan rate) ÷ (start loans × start loan rate), both banks: the loan interest firms pay. The thesis netlist\'s drift +0.001·∫I1 is left out here: the banks\' books set the loans.' },
 };
 const added = (name: string, type: string, pins: number[][], role: string, trace: string, state = 'active') =>
   ({ name, a: '', b: '', value: '', state, type, role, pins, agent: 'bank', flows: [] as string[], trace, netlist: '' });
 const BANK_PARTS = [
-  added('B§Deposit_flow', 'bi2', [[875, 190], [875, 110]], 'Netlist: B§Deposit_flow, I = (D* − D)/1 year with D* = 110·(1 + 5% per pp the savings rate is above 1.5%). Charges the deposits capacitor.', 'I(Deposit_flow)'),
+  added('B§Deposit_flow', 'bi2', [[875, 190], [875, 110]], 'Netlist: B§Deposit_flow, I = (D* − D)/1 year with D* = 110·(1 + 5.4% per pp the savings rate moves against the market rate) + what the households save beyond their start flow (the savings port I(L8), accumulated), − savings used to prepay. Charges the deposits capacitor.', 'I(Deposit_flow)'),
   added('C§Deposits', 'cap', [[985, 110], [985, 190]], 'Netlist: B§bk_Dep = 110 + idt(I(Deposit_flow))/6. Deposits D: the integral of the inflow (in ngspice an idt is a capacitor charged by that current).', 'I(Bk_dep)'),
-  added('B§Net_interest', 'bi2', [[875, 350], [875, 270]], 'Netlist: B§Net_interest, I = NII − 0.4%·underwater share·mortgages − 1%·crisis·firm loans − payout. Charges the equity capacitor.', 'I(Net_interest)'),
+  added('B§Net_interest', 'bi2', [[875, 350], [875, 270]], 'Netlist: B§Net_interest, I = NII − impairments (0.4%·underwater share·mortgages; 27 bp·crisis intensity·all loans) − dividend. Each line is its own source (B§bk_ii_m, B§bk_ie_s, ...); the statements read them. Charges the equity capacitor.', 'I(Net_interest)'),
   added('C§Equity', 'cap', [[985, 270], [985, 350]], 'Netlist: B§bk_E = 8.5 + idt(I(Net_interest))/6. Equity E, the Tier 1 capital.', 'I(Bk_e)'),
   added('B§Firm_book_flow', 'bi2', [[875, 530], [875, 450]], 'Netlist: B§Firm_book_flow, I = new firm loans (B§Firm_loans) − repayment (firm loans / 1.33 years). Charges the firm-loan capacitor.', 'I(Firm_book_flow)'),
   added('C§Firm_loans', 'cap', [[985, 450], [985, 530]], 'Netlist: B§bk_Lf = 40 + idt(I(Firm_book_flow))/6. Firm loans: a short book (1.33 years at the start).', 'I(Bk_lf)'),
@@ -224,7 +220,7 @@ function patchMap(m: MapData): MapData {
   const ren = (n: string) => RENAME[n]?.name ?? n;
   const flows = m.flows.map(fl => ({ ...fl, chain: fl.chain.map(ren) })).map(fl => fl.id === 'owner_subsidy' ? { ...fl, label: 'Mortgage rate', short: 'u₁ Mortgage rate', signal: 'I(Bk_rm)', description: 'Client rate set by the ALM Desk: FTP + spread/2. Enters the bank at the mortgage-rate source, which drives the mortgage interest.' }
     : fl.id === 'rental_subsidy' ? { ...fl, label: 'Savings rate', short: 'u₂ Savings rate', signal: 'I(Bk_rs)', description: 'Client rate set by the ALM Desk: FTP − spread/2. Enters the bank at B2, the savings interest.' } : fl);
-  const elements = [...m.elements.map(e => RENAME[e.name] && e.agent === 'bank' ? { ...e, name: RENAME[e.name].name, type: RENAME[e.name].type ?? e.type, role: RENAME[e.name].role, trace: RENAME[e.name].trace ?? e.trace } : e), ...BANK_PARTS];
+  const elements = [...m.elements.map(e => RENAME[e.name] && e.agent === 'bank' ? { ...e, name: RENAME[e.name].name, type: RENAME[e.name].type ?? e.type, role: RENAME[e.name].role, trace: RENAME[e.name].trace ?? e.trace } : e), ...BANK_PARTS];  // B§Credit_conditions removed 7 Dec 2026 (no counterparty)
   // prepayments (Jesse, 2 Dec 2026): the third channel on the mortgage bus, households → banks; from the banks' statements
   // (no netlist current of its own: the housing model's book flow is net of it), ports between the mortgage pair
   flows.push({ ...m.flows.find(f => f.id === 'mortgages')!, id: 'prepayments', label: 'Prepayments', short: 'Prepayments', source: 'investors', target: 'bank', signal: 'Ledger:prepay_total', chain: [],
@@ -263,13 +259,9 @@ export function BankMode() {
   // brings them back, and switching a crisis on clears the shock.
   const CRISIS = { covid_scale: 0, funding_cut: 0, premium_pp: 0, income_hist: 0 };  // and a calm (stable) income path
   const set = (k: Key, v: number) => setP(x => {
-    // the mortgage interest deduction (7 Dec 2026) also runs in a calm economy, so its effect on the bank books is its own
-    // and without the historical subsidy path, which would move the price by itself
-    if (k === 'hra_pp') return v !== 0 ? { ...x, ...CRISIS, hist_subsidy: 0, hra_pp: v }
-      : { ...x, hra_pp: 0, hist_subsidy: DEF.hist_subsidy, ...(x.shock_scen > 0 ? {} : { covid_scale: DEF.covid_scale, funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, income_hist: DEF.income_hist }) };
     if (k === 'shock_scen') return v > 0 ? { ...x, ...CRISIS, shock_scen: v }
       : { ...x, shock_scen: 0, covid_scale: DEF.covid_scale, funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, income_hist: DEF.income_hist };
-    if ((k === 'covid_scale' || k === 'funding_cut' || k === 'premium_pp' || k === 'income_hist') && v > 0) return { ...x, [k]: v, shock_scen: 0, hra_pp: 0 };
+    if ((k === 'covid_scale' || k === 'funding_cut' || k === 'premium_pp' || k === 'income_hist') && v > 0) return { ...x, [k]: v, shock_scen: 0 };
     return { ...x, [k]: v }; });
   // The story for the demo (Jesse, 26 Nov 2026): 1 Covid and the financial crisis on My Bank; 2 the same shocks with a
   // competitor (its own, more aggressive desk); 3 the Supervisory Outlier Test (no Covid, no crisis; a rate shock).
@@ -333,10 +325,46 @@ export function BankMode() {
   const broken = [now, other].filter((r): r is BankRun => !!r && !r.ok);
   const legend = [{ name: alm ? (fb ? 'Closed loop' : 'Closed loop, market blind') : 'Open loop (rates without feedback)', color: C.now }, ...(other ? [{ name: COMPARE[cmp].legend, color: C.cmp, dash: 'dash' }] : [])];
 
-  const left = <div className="bank-left">
-    <div className="left-head"><div><p className="eyebrow">Disturbances d and model choices</p><h3>Bank scenario</h3></div>{dirty && <button className="ghost small" onClick={() => { setP(DEF); setAlm(true); setFb(true); setDraft({ p: {} }); }}><RotateCcw size={14}/> Reset</button>}</div>
-    <label className="bank-cmp">Compare with <select value={cmp} onChange={e => setCmp(e.target.value as Compare)}>{(Object.keys(COMPARE) as Compare[]).map(k => <option key={k} value={k}>{COMPARE[k].label}</option>)}</select></label>
-    {panel('others')}{panel('covid')}{panel('gov')}{panel('economy')}
+  // The scenario panel (Jesse, 7 Dec 2026: much smaller): shocks on/off; on, historical or steps, each disturbance with
+  // the same choices as the housing model's pickers; and the competitor bank. The model's tuning knobs left this panel.
+  const apply = (patch: Partial<Params>) => setP(x => ({ ...x, ...patch }));
+  const CALM_P: Partial<Params> = { covid_scale: 0, funding_cut: 0, premium_pp: 0, income_hist: 0, hist_subsidy: 0, gov_step: 0 };
+  const stepOn = p.gov_step !== 0;
+  const shocksOn = stepOn || p.covid_scale > 0 || p.funding_cut > 0 || p.premium_pp > 0 || p.hist_subsidy > 0 || p.income_hist > 0;
+  const [mode, setMode] = useState<'historical' | 'steps'>('historical');
+  const steps = shocksOn && (stepOn || mode === 'steps');
+  const pick = (label: string, value: string, opts: [string, string][], on: (v: string) => void, hint?: string) => <label className="scen-row" title={hint}><span>{label}</span>
+    <select value={value} aria-label={label} onChange={e => on(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
+  const seg = (label: string, on: boolean, set2: (v: boolean) => void) => <div className="scen-row"><span>{label}</span><span className="segmented small" role="group" aria-label={label}>
+    <button className={!on ? 'active' : ''} aria-pressed={!on} onClick={() => set2(false)}>Off</button><button className={on ? 'active' : ''} aria-pressed={on} onClick={() => set2(true)}>On</button></span></div>;
+  const left = <div className="bank-left scen-compact">
+    <div className="left-head"><h3>Scenario</h3>{dirty && <button className="ghost small" onClick={() => { setP(DEF); setMode('historical'); setDraft({ p: {} }); }}><RotateCcw size={14}/> Reset</button>}</div>
+    {seg('Shocks', shocksOn, v => { if (v) { setMode('historical'); apply({ ...CALM_P, covid_scale: DEF.covid_scale, funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, income_hist: DEF.income_hist, hist_subsidy: DEF.hist_subsidy, shock_scen: 0 }); } else apply(CALM_P); })}
+    {shocksOn && <>
+      {pick('Type', steps ? 'steps' : 'historical', [['historical', 'Historical'], ['steps', 'Steps']], v => {
+        if (v === 'steps') { setMode('steps'); apply({ ...CALM_P, gov_step: -20, gov_year: 5, shock_scen: 0 }); }
+        else { setMode('historical'); apply({ ...CALM_P, covid_scale: DEF.covid_scale, funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, income_hist: DEF.income_hist, hist_subsidy: DEF.hist_subsidy }); } })}
+      {!steps ? <>
+        {pick('Financial crisis', p.funding_cut > 0 || p.premium_pp > 0 ? 'hist' : 'none', [['none', 'None'], ['hist', 'Historical']], v => apply(v === 'hist' ? { funding_cut: DEF.funding_cut, premium_pp: DEF.premium_pp, shock_scen: 0 } : { funding_cut: 0, premium_pp: 0 }), '2008 and 2011–16: other banks withdraw half their deposits and charge 1.9 pp more (ECB FSR, Dec 2008)')}
+        {pick('Covid', p.covid_scale > 0 ? 'hist' : 'none', [['none', 'None'], ['hist', 'Historical']], v => apply({ covid_scale: v === 'hist' ? 1 : 0, ...(v === 'hist' ? { shock_scen: 0 } : {}) }), '2020: the housing netlist\'s Covid shock at the firms')}
+        {pick('Income', p.income_hist >= 1.5 ? 'grow' : p.income_hist >= 0.5 ? 'hist' : 'flat', [['flat', 'Constant'], ['grow', 'Grows 1.53% a year'], ['hist', 'Historical (CBS)']], v => apply({ income_hist: v === 'grow' ? 2 : v === 'hist' ? 1 : 0 }))}
+        <Knob label="Shock strength" hint="Magnifies the crisis's credit cut and the Covid shock, so they show in proportion to the banks' own rate moves (×1 = the sourced sizes)." value={p.shock_gain} k="shock_gain" step={0.5} format={x => `× ${f(x, 1)}`} set={(k, v) => apply({ [k]: v })}/>
+        {pick('Subsidy', p.hist_subsidy > 0 ? 'hist' : 'none', [['none', 'None'], ['hist', 'Historical']], v => apply({ hist_subsidy: v === 'hist' ? 1 : 0 }), 'The owner-occupied subsidy path of the housing model')}
+      </> : <>
+        <Knob label="Subsidy change" hint="Model units. The owner-occupier subsidy holds every tax advantage of owning, the mortgage interest deduction too (CPB)." value={p.gov_step} k="gov_step" step={1} format={x => `${x > 0 ? '+' : ''}${f(x, 0)}`} set={(k, v) => apply({ [k]: v })}/>
+        <Knob label="From" hint="" value={p.gov_year} k="gov_year" step={0.5} format={x => (YEAR0 + x).toFixed(1)} set={(k, v) => apply({ [k]: v })}/>
+        <p className="muted small">Calm economy: no crisis, no Covid, constant income, no subsidy path, so only the step moves.</p>
+      </>}
+    </>}
+    {seg('Competitor bank', p.competitor > 0, v => apply(v ? { competitor: 1, comp_gap_pp: 0, comp_t1_target_pct: 0 } : { competitor: 0 }))}
+    {/* switching (8 Dec 2026, Jesse): how readily customers move to the other bank when the rates differ */}
+    {p.competitor > 0 && <>
+      <Knob label="Switching per rate gap" hint="Share of new and resetting loans that moves per 0.1 pp of rate difference (demo value; 10% at the start)." value={p.comp_share_per_pp} k="comp_share_per_pp" step={0.1} format={x => `${f(x * 10, 0)}% per 0.1 pp`} set={(k, v) => apply({ [k]: v })}/>
+      <Knob label="Loyal customers" hint="Share that stays with its bank whatever the rate difference (FCA: over half of borrowers stay with their lender)." value={p.comp_loyal} k="comp_loyal" step={0.05} format={x => `${f(x * 100, 0)}%`} set={(k, v) => apply({ [k]: v })}/></>}
+    <p className="muted small">Rate shocks (SOT): the selector in the top bar.</p>
+    {/* the coupled netlist of this scenario, ready for LTspice (7 Dec 2026) */}
+    <button className="ghost small scen-dl" onClick={() => void fetch('api/bank/netlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ overrides: overrides(p), alm_on: alm, housing_feedback: fb }) })
+      .then(r => r.blob()).then(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'alm_model.net'; a.click(); URL.revokeObjectURL(a.href); })}>Download netlist (LTspice)</button>
   </div>;
 
   // Full-window layout (Jesse, 25 Nov 2026): the canvas always fills the window, no page scroll. Controls in the top bar
@@ -407,8 +435,8 @@ export function BankMode() {
         <li><b>Mortgage book:</b> dM/dt = θ·V·ℓ<sub>new</sub> − θ·M − M/T. V follows the house price, θ (movers) is lower when underwater, ℓ<sub>new</sub> is the smaller of the LTV limit and the LTI room. It replaces the netlist's outside mortgage input; the netlist's own debt integrator holds M.</li>
         <li><b>Client rates:</b> mortgage rate = FTP + spread/2, savings rate = FTP − spread/2. The mortgage rate drives the netlist's mortgage interest (debt × rate), multiplied by the rate-channel strength. The savings rate drives the netlist's savings interest.</li>
         <li><b>Bank:</b> deposits follow the savings rate; equity grows with net interest income minus losses on underwater mortgages; Tier 1 = equity / risk-weighted assets.</li>
-        <li><b>Firm loans:</b> a short book (1.3 years) fed by the netlist's firm-loan port; firms borrow less when the loan rate rises, the firm-loan interest floats with it, and in the crisis part of the firm-credit cut reaches the bank and some firm loans default.</li>
-        <li><b>ALM Desk:</b> PI on the FTP rate for the NSFR (liquidity risk: long mortgages need more stable funding than short firm loans), PI on the spread for the Tier 1 capital ratio (solvency risk).</li>
+        <li><b>Loans:</b> a short book (1.3 years) fed by the netlist's loan port; firms borrow less when the loan rate rises, the firm-loan interest floats with it, and in the crisis part of the firm-credit cut reaches the bank and some firm loans default.</li>
+        <li><b>ALM Desk:</b> PI on the FTP rate for the NSFR (liquidity risk: long mortgages need more stable funding than short loans), PI on the spread for the Tier 1 capital ratio (solvency risk).</li>
         <li><b>Disturbances:</b> other banks withdraw part of their deposits and raise the premium (W-shaped, as the housing model's financial crisis); your bank lends less to firms and households when it loses funding (credit supply, Khwaja & Mian 2008; tighter credit lowers house prices as in DNB 2015); the Covid shock at the firms; the government's historical subsidy path and an optional step.</li>
       </ul>
       <p className="muted note">The bank lends long mortgages as well as short loans to firms; the liquidity target is the NSFR; the crisis enters as a withdrawal of other banks' deposits. Checked against the Netherlands 2008–2014: the desk raises the mortgage rate (Dutch rates stayed about 1 pp above neighbouring countries), protects capital, and house prices fall. The bank channel alone gives about −7%; the −21% fall of 2008–2013 also had other causes. NSFR factors from Basel III: the deposits of other banks are short-term interbank funding and count 0%. Any funding gap is borrowed from the central bank at the crisis premium plus a 2 pp penalty; "Rates frozen" means the bank keeps its rates and absorbs that cost. The gains and the rate-channel strength are demo choices, not estimates.</p>
