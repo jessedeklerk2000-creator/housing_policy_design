@@ -158,7 +158,7 @@ function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}, nii = fa
   // own: Statistics office (CBS, the sensor), Housing ministry (the price controller), Ministry of Finance (the account,
   // pays the subsidy), Tax administration (income tax). Positions relative to the Government; tops aligned.
   // (9 Dec 2026, later: no Ministry of Finance; the Tax administration collects the tax, keeps the account and pays the subsidy)
-  const GSUB: [string, string, P][] = [['g:cbs', 'Statistics office (CBS)', [300, 170]], ['g:min', 'Housing ministry', [700, HEAD + 16 + 684 * 480 / 1100]], ['g:tax', 'Tax administration', [320, 200]]];
+  const GSUB: [string, string, P][] = [['g:cbs', 'Statistics office (CBS)', [300, 170]], ['g:min', 'Housing ministry', [700, HEAD + 16 + 684 * 480 / 1100]], ['g:tax', 'Tax administration', [460, HEAD + 470]]];
   const GAP = [170, 150], govSub: Record<string, R & { label: string }> = {};
   let gx0 = 40; const gTop = HEAD + 100;
   GSUB.forEach(([k, label, big], i) => { const [w, h] = o[k] ? big : [260, 110]; govSub[k] = { x: gx0, y: gTop, w, h, label }; gx0 += w + (GAP[i] ?? 0); });
@@ -1288,14 +1288,15 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         const P = (raw('I(Bk_p)') ?? 0) * 100, tx = raw('I(Income_tax)'), acc = raw('I(Bk_gov_acc)'), sub = raw(uSig);
         const tile = (k: 'cbs' | 'min' | 'tax', open: ReactNode, pk: Pick) => <Block key={k} r={rel(gs[k])} label={gs[k].label} tone="reference" open={!!o['g:' + k]} toggle={() => set('g:' + k)} z={3}>
           {o['g:' + k] ? open : body(k, null, pk)}</Block>;
-        const at = (r: R): P => [r.x + r.w, r.y];
+        const atR = (r: R): P => [r.x + r.w, r.y];
         return <>
-          {tile('cbs', body('cbs', <><div>Construction payments <b>{fmt(raw('I(Construction_cost)'))}</b> a year</div><div>New construction <b>{fmt(raw('I(Construction)'))}</b> a year</div><div>House price index <b>{fmt(P)}</b> (start 100)</div></>, { kind: 'cbs', id: 'cbs', at: at(gs.cbs) }), { kind: 'cbs', id: 'cbs', at: at(gs.cbs) })}
-          {tile('min', <div className="bus-breadboard nodrag" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 8, bottom: 8 }} onClick={e => { e.stopPropagation(); setPick({ kind: 'gov', id: 'gov', at: at(gs.min) }); }}>
+          {tile('cbs', body('cbs', <><div>Construction payments <b>{fmt(raw('I(Construction_cost)'))}</b> a year</div><div>New construction <b>{fmt(raw('I(Construction)'))}</b> a year</div><div>House price index <b>{fmt(P)}</b> (start 100)</div></>, { kind: 'cbs', id: 'cbs', at: atR(gs.cbs) }), { kind: 'cbs', id: 'cbs', at: atR(gs.cbs) })}
+          {tile('min', <div className="bus-breadboard nodrag" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 8, bottom: 8 }} onClick={e => { e.stopPropagation(); setPick({ kind: 'gov', id: 'gov', at: atR(gs.min) }); }}>
               <ControllerCircuit map={map} scenario={{ ...scenario, feedback: loopOn, kp: G0.gov_kp ?? 1.131, ki: G0.gov_ki ?? 0.666, kd: G0.gov_kd ?? 2.839, derivative_filter: true, share_control: false }} selection={NONE} pick={() => {}} alm
                 step={ctl ? (k: GainKey, up: boolean) => { const key = 'gov_' + k, lim: Record<string, [number, number]> = { gov_kp: [0, 50], gov_ki: [0.01, 20], gov_kd: [0, 50] }; if (!lim[key]) return;
-                  const v = (G0[key] ?? 1) * (up ? 1.2 : 1 / 1.2); (ctl.setNow ?? ctl.set)(key, Math.min(lim[key][1], Math.max(lim[key][0], v))); } : undefined}/></div>, { kind: 'gov', id: 'gov', at: at(gs.min) })}
-          {tile('tax', body('tax', <><div>Income tax <b>{fmt(tx)}</b> a year (rate {fmt(100 * (0.30 + (G0.tax_pp ?? 0) / 100))}% by the end)</div><div>VAT <b>{fmt(raw('I(Vat)'))}</b> a year (rate {fmt(100 * (0.15 + (G0.vat_pp ?? 0) / 100))}% by the end)</div><div>Subsidy paid <b>{fmt(sub)}</b> a year</div><div>Account <b>{fmt(acc)}</b></div></>, { kind: 'gov', id: 'tax', at: at(gs.tax) }), { kind: 'gov', id: 'tax', at: at(gs.tax) })}
+                  const v = (G0[key] ?? 1) * (up ? 1.2 : 1 / 1.2); (ctl.setNow ?? ctl.set)(key, Math.min(lim[key][1], Math.max(lim[key][0], v))); } : undefined}/></div>, { kind: 'gov', id: 'gov', at: atR(gs.min) })}
+          {tile('tax', <div className="nodrag nowheel" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8, overflow: 'auto' }} onClick={e => e.stopPropagation()}>
+              <AtContext.Provider value={{ result, at }}>{([['budget', 'Budget · per year'], ['account', 'Account · since the start']] as const).map(([gid, t]) => <div key={gid} style={{ marginBottom: 10 }}><div style={{ fontWeight: 700, fontSize: 13, margin: '2px 0 4px' }}>{t}</div><BankStatements only={gid} gov/></div>)}</AtContext.Provider></div>, { kind: 'gov', id: 'tax', at: atR(gs.tax) })}
         </>; })()}
     </Block>
     {/* the Financial market (9 Dec 2026): the Securities market (its breadboard opens with its own +) and an empty Bond market */}

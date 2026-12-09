@@ -25,7 +25,9 @@ type Sub = {
   cont?: boolean;                               // no click to wait for: a Continue button
   figure?: 'underwater' | 'ladder';             // small illustration in the bubble (the two problems)
 };
-export type GuideStep = { title: string; goal: string; setup: Partial<Scenario>; pins: Probe[]; robustOnly?: boolean; compare?: boolean; cbs?: boolean; compareOpen?: boolean; rejectSize?: boolean; zn?: boolean; cpbOverlay?: boolean; chapter?: ChapterId; subs: Sub[]; end?: string };  // chapter: set on the first step of a chapter
+export type GuideStep = { title: string; goal: string; setup: Partial<Scenario>; pins: Probe[]; slideW?: boolean; closeDock?: boolean;  // closeDock: the side panel closes at the start (the growth path on the canvas, 9 Dec 2026)
+   // slideW: the crisis cards show the W of the slides (a second run), the simulation keeps its own crisis
+  robustOnly?: boolean; compare?: boolean; cbs?: boolean; compareOpen?: boolean; rejectSize?: boolean; zn?: boolean; cpbOverlay?: boolean; chapter?: ChapterId; subs: Sub[]; end?: string };  // chapter: set on the first step of a chapter
 
 // Chapters (Jesse, 17 Nov 2026, option A): the problems, the modelling, then the solving, split into the two problems,
 // and maximum stability as an extra chapter at the end (it does not follow from the two problems).
@@ -61,6 +63,8 @@ const LOOP = { ...SHOCKS_CBS, ...TREND_TARGET, feedback: false, controller: 'zn'
 // Bank on, everything else held still: no mortgage path (only the cut), interest at its 1996 value, flat income, no
 // Covid, no subsidy path. Without the crisis the price then stays at 90.64, the target (checked 18 Nov 2026), so the
 // subsidy starts at 0. The cut of 15 is Claude's choice: a 21% drop without a rule, as the CPB's 21% for 2008-2013.
+// 9 Dec 2026 (Jesse, later: 'put all the shocks back, all three, but only show one'): the three shocks run (the W at the firms,
+// in their loans and the cut in mortgage lending); the cards show only the financial-crisis shock.
 const CRISIS = { ...START, ...W_SLIDE, bank: true, mortgage_scale: 0, interest_path: 'flat', crisis_mortgage_cut: 15, covid_scale: 0, inflation_pct: 0, reference_base: 90.64, target_growth_pct: 0, feedback: false, controller: 'zn', equilibrium_start: true } as Partial<Scenario>;
 
 export const GUIDE: GuideStep[] = [
@@ -83,30 +87,30 @@ export const GUIDE: GuideStep[] = [
     { target: T.dock, text: 'Top: the poles of the market, each cross one of its own movements. Further left: it dies out faster; higher up: a shorter cycle. The green pair dominates the price. Below: the price after a subsidy of +1, with when it peaks, when it reaches its trough and the full adjustment time, summed up under the plot.', cont: true },
     { target: T.dock, text: 'These can be changed: under “Change the model”, type another full adjustment time (and, if you like, a cycle), tick the circuit values that may change and press Fit parameters. The new market shows blue dashed; “Use in the simulation” keeps it. Close the panel with − when you are done.', cont: true },
   ] },
-  { title: 'A growing economy', goal: 'The same push, now on a trend.', setup: { ...START, ...ONE_STEP }, pins: [income, subsidy, price], subs: [
+  { title: 'A growing economy', goal: 'The same push, now on a trend.', setup: { ...START, ...ONE_STEP }, pins: [income, subsidy, price], closeDock: true, subs: [
     { target: T.chipIncome, opt: 'Grows 2% a year', text: 'Open “Income” under the Housing Market and choose Grows 2% a year.', done: (g, b) => g.s.income_path === 'stable' && g.s.income_growth_pct === 2, show: { patch: GROWTH } },
     PLAY('Press ▶. The subsidy step still shows against the trend.'),
   ] },
-  { title: 'Phase out a subsidy', goal: 'Remove a subsidy of 30 between 2005 and 2015: in many small steps or in a few big ones?', setup: { ...START, ...GROWTH, ...ONE_STEP }, pins: [income, subsidy, price], compare: true, subs: [
+  { title: 'Phase out a subsidy', goal: 'Remove a subsidy of 30 between 2005 and 2015: in many small steps or in a few big ones?', setup: { ...START, ...GROWTH, ...ONE_STEP }, pins: [income, subsidy, price], compare: true, closeDock: true, subs: [
     { target: T.chipSub, opt: 'Phase-out', text: 'Open “Subsidy path” and choose Phase-out. A “Steps” slider appears next to it, starting at 20 small steps.', done: (g, b) => g.s.subsidy_path === 'staircase', show: { patch: PHASE(20) } },
     PLAY('Press ▶. Each step is small, so the price glides.'),
     { target: T.chipSub, opt: 'steps', text: 'Now the same cut in 3 big steps: set the “Steps” slider to 3. The previous run stays on the plots, grey dashed.', done: (g, b) => g.s.subsidy_path === 'staircase' && g.s.phase_steps <= 5, show: { patch: PHASE(3) } },
     PLAY('Press ▶. Each big step starts its own cycle.'),
     { target: T.chipSub, opt: 'steps', text: 'Try other numbers on the “Steps” slider: 1 step (one cut) or 10. Each time the previous run stays grey dashed, for comparison.', cont: true },
   ] },
-  { title: 'Compared with the CPB model', goal: 'Feed the model the historical subsidies (calculated for this thesis) and compare it with the CPB model.', setup: { ...START, ...GROWTH, ...PHASE(3) }, pins: [subsidy, price], cpbOverlay: true, subs: [
+  { title: 'Compared with the CPB model', goal: 'Feed the model the historical subsidies (calculated for this thesis) and compare it with the CPB model.', setup: { ...START, ...GROWTH, ...PHASE(3) }, pins: [income, subsidy, price], cpbOverlay: true, closeDock: true, subs: [
     { target: T.chipSub, opt: 'Compare with CPB', text: 'Open “Subsidy path” and choose Compare with CPB.', done: g => g.s.subsidy_path === 'historical' && g.s.subsidy_scale === 10, show: { patch: CPB_PEAKS } },
     { target: T.cbs, text: 'Click CBS (right) for the year-on-year price change. Green dashed: the CPB model.', done: g => g.snap.charts.includes('cbs'), show: { click: T.cbs } },
     PLAY('Press ▶ and watch the year-on-year card.'),
     { target: '.pin-card.chart-card.cbs', side: true, enter: { focus: 'cbs-card' }, text: 'In the CPB model (green dashed, one value a year) the price jumps to its new level at once. The circuit adds the market’s own dynamics, found in step 2 with Identify system, so its price moves gradually, with overshoot and cycles. The match with the CBS index (grey bars) is not exact yet, but matching it was never the aim of the original CPB model. Making the model dynamic is not the whole answer; it opens doors. The multiports are modular, so a sector can be added: to follow the year-on-year house price better, the next step adds one, the financial sector.', cont: true },
   ] },
-  { title: 'The real world: bank and shocks', goal: 'Add the financial sector and every historical shock.', setup: CPB_PEAKS, pins: [subsidy, price], cbs: true, cpbOverlay: true, subs: [
+  { title: 'The real world: bank and shocks', goal: 'Add the financial sector and every historical shock.', setup: CPB_PEAKS, pins: [subsidy, price], cbs: true, cpbOverlay: true, slideW: true, subs: [
     { target: T.chipBank, text: 'Switch the bank on (under the Housing Market): mortgages, interest and savings now run through a financial sector.', done: g => g.s.bank, show: { patch: { bank: true } } },
     { target: T.market, text: 'Open the Housing Market to see the new flows: the financial sector sits beside the CPB quadrants, with mortgages, mortgage interest, savings, savings interest and loans to firms.', done: g => g.snap.system, show: { click: T.market } },
     { target: `${node('finance')} button.toggle`, text: 'Open the financial sector down to its elements: click + on Financial sector.', done: g => g.snap.finance, show: { click: `${node('finance')} button.toggle` } },
     { enter: { view: { finance: true, agents: ['bank'] }, focus: 'bank' }, text: 'The bank on the breadboard: mortgages, interest and savings run through its elements, built the same way as the CPB agents. Continue when you are ready.', cont: true },
     { target: T.chipShocks, opt: 'Historical', enter: { fit: true }, text: 'Open “Shocks” and choose Historical: the crisis, Covid, interest rates, mortgage lending and income, fitted to CBS.', done: (g, b) => g.s.crisis_scale > 0 && g.s.mortgage_scale === SHOCKS_CBS.mortgage_scale, show: { patch: SHOCKS_CBS } },
-    { target: edge('d_income'), enter: { focus: 'system' }, text: 'Each red arrow is one disturbance entering the market. Click the Income arrow to plot it; the plot fills in when you press ▶.', done: pinned('d_income:s'), show: { click: edge('d_income') } },
+    { target: edge('d_income'), enter: { focus: 'system' }, text: 'Each red arrow is one disturbance entering the market. Click the Income arrow to plot it: its path shows faded, and ▶ plays it.', done: pinned('d_income:s'), show: { click: edge('d_income') } },
     { target: edge('d_interest'), text: 'Now the Mortgage interest rate arrow, at the financial sector.', done: pinned('d_interest:s'), show: { click: edge('d_interest') } },
     { target: edge('d_crisis'), text: 'And the Financial crisis shock. The other red arrows can be clicked in the same way.', done: pinned('d_crisis:s'), show: { click: edge('d_crisis') } },
     { ...PLAY('Press ▶ and compare the model (green) with the CBS index (grey bars).'), enter: { focus: 'cbs-card' } },
@@ -116,12 +120,12 @@ export const GUIDE: GuideStep[] = [
   // open loop): open loop lows -21.1% (2008.8) and -21.3% (2012.9), back at 90.6 around 2020, +5.2% in 2025. ZN: largest
   // drop 2.7%, the price rings about once a year, subsidy -10.5..46.8. H∞: largest drop 7.8% (2008.4), overshoot +9.6%
   // (2010.0), subsidy smooth 0 -> 33 -> 35 -> 0. Both rules end with a levy of -8.9 after 2021 (less mortgage debt left).
-  { chapter: 'underwater', title: 'The crisis on its own', goal: 'Only the financial-crisis shock: how far does the price fall?', setup: CRISIS, pins: [crisis, mortgages, price], subs: [
+  { chapter: 'underwater', title: 'The crisis on its own', goal: 'Only the financial-crisis shock: how far does the price fall?', setup: CRISIS, pins: [crisis, price], subs: [
     { figure: 'underwater', text: 'Solving problem 1, underwater mortgages. A mortgage goes underwater when the price falls; a rise does no harm. So we isolate the shock that caused the fall: the financial crisis, which hits the firms and the bank’s lending at the same time. Everything else is held still.', cont: true },
     PLAY('Press ▶. The financial crisis comes in two waves, in 2008 and from 2011 (a W): firms invest less and the bank lends less, also for mortgages.'),
     { target: '.pin-card[data-pin="y_price:s"]', side: true, enter: { focus: 'card:y_price:s' }, text: 'The price follows the W: in the model it falls 21% by 2009, is back by 2010, falls 21% again by 2013 and only recovers around 2020. Without a reaction, the subsidy stays where it was.', cont: true },
   ] },
-  { title: 'How should the government have reacted?', goal: 'Let a rule set the subsidy from the measured price, on the crisis alone.', setup: CRISIS, pins: [price, subsidy], compareOpen: true, zn: true, subs: [
+  { title: 'How should the government have reacted?', goal: 'Let a rule set the subsidy from the measured price, on the crisis alone.', setup: CRISIS, pins: [crisis, price, subsidy], compareOpen: true, zn: true, subs: [
     { target: T.loop, text: 'Until now the subsidy followed a fixed path, whatever happened to the price: open loop. Closing the loop allows closed-loop feedback: the measured price goes back to the government, so the subsidy can react to what the market does. Click the switch on the feedback line to close it.', done: g => g.s.feedback, show: { click: T.loop } },
     PLAY('Press ▶. The rule now sets the subsidy from the measured price. Grey dashed: the same crisis without the rule.'),
     { target: T.ctrl, enter: { fit: true }, text: 'Click the Tax Authority to open the rule. It is a PID controller, tuned with the classic Ziegler–Nichols recipe. It looks at the gap between Parliament’s target price and the measured price, and sets the subsidy from it in three ways: P (proportional) reacts to the gap now; I (integral) to the gap added up over time, so a lasting gap is removed; D (derivative) to how fast the gap changes, so it acts early.', done: g => g.snap.controller, show: { click: T.ctrl } },
@@ -143,10 +147,12 @@ export const GUIDE: GuideStep[] = [
   ], end: 'Back to the problem: in the model, the financial crisis lowers the price by at most about 8% with H∞ instead of 21% without a rule, and the subsidy moves smoothly; between the waves the price overshoots by about 10%. Ziegler–Nichols keeps the drop smaller (3%), but its subsidy jumps up and down and it fails when the model is wrong. After 2021 both rules turn the subsidy into a small levy: the crisis leaves less mortgage debt behind, which would push the price above its target.' },
   // Measured 17 Nov 2026 (backend run, fitted inputs, TREND_TARGET): price 2025 131.5 for targets 18/20.5/22%; the share
   // settles at 17.7/20.2/21.7% and money moves between the owner-occupied and the rental subsidy.
-  { chapter: 'ladder', title: 'The ladder problem', goal: 'Compare what renters and owners pay for the same housing.', setup: { ...LOOP, feedback: false }, pins: [rentCost], subs: [
+  // 9 Dec 2026 (Jesse): the ladder chapter starts in closed loop (the H∞ rule on the owner-occupied subsidy) with the rental
+  // subsidy flat at 0, no open loop first. Measured 9 Dec 2026 (backend run): rent per m² 3.65 -> 3.88, owner cost 1.74 -> 3.20.
+  { chapter: 'ladder', title: 'The ladder problem', goal: 'Compare what renters and owners pay for the same housing.', setup: { ...LOOP, feedback: true, controller: 'hinf', rental_subsidy: false }, pins: [rentCost, subsidy, rentalSub], subs: [
     { figure: 'ladder', text: 'Solving problem 2, the housing ladder. Not everyone can buy a house, so renting has to stay affordable for the people still climbing the ladder. First, what do renters and owners pay?', cont: true },
-    PLAY('Press ▶. The card shows the cost per m² of housing: rent ÷ rental housing services (amber) and imputed rent ÷ owner-occupied services (blue).'),
-    { target: '.pin-card[data-pin="y_rent_cost:s"]', side: true, enter: { focus: 'card:y_rent_cost:s' }, text: 'Renters pay more per m² than owners, and the gap grows: in the model, rent per m² rises 57% from 1996 to 2025 and the owner cost 38%. The people who cannot buy yet pay the most.', cont: true },
+    PLAY('Press ▶. The rule (H∞) already sets the owner-occupied subsidy and holds the price; the rental subsidy stays flat at 0. The card shows the cost per m² of housing: rent ÷ rental housing services (amber) and imputed rent ÷ owner-occupied services (blue).'),
+    { target: '.pin-card[data-pin="y_rent_cost:s"]', side: true, enter: { focus: 'card:y_rent_cost:s' }, text: 'Renters pay more per m² than owners: in the model, 3.65 against 1.74 in 1996 and 3.88 against 3.20 in 2025. The rule holds the price, but only through the owners’ subsidy; the people who cannot buy yet still pay the most.', cont: true },
   ] },
   // Measured 17 Nov 2026 (backend run, fitted inputs, TREND_TARGET): price 2025 131.5 for targets 18/20.5/22%; the share
   // settles at 17.7/20.2/21.7%; at 22% rent per m² in 2025 is 2.84 against an owner cost of 3.41 (open loop 4.51 / 2.76).
@@ -187,18 +193,22 @@ export function clickTarget(sel: string) {
 }
 
 /** Top bar of the guided tour: the steps, the goal of this one, Back / Next / leave. */
-export function GuideBar({ step, go, exit, busy }: { step: number; go: (i: number) => void; exit: () => void; busy: boolean }) {
-  const t = GUIDE[step];
-  return <div className="tour-bar guide-bar" role="region" aria-label="Guided tour" data-no-shot>
+// present (9 Dec 2026, Jesse: 'the presenter tour follows the same steps as the guided tour, without the pop-ups'): the same
+// steps; each sets up its canvas by itself (App runs the guide's own 'Show me' actions), and Next moves on.
+export function GuideBar({ step, go, exit, busy, present = false, sub = 0 }: { step: number; go: (i: number) => void; exit: () => void; busy: boolean; present?: boolean; sub?: number }) {
+  const t = GUIDE[step], figs = present ? [...new Set(t.subs.flatMap(x => x.figure ? [x.figure] : []))] : [];
+  return <div className={'tour-bar guide-bar' + (present ? ' presenting' : '')} role="region" aria-label={present ? 'Presenter tour' : 'Guided tour'} data-no-shot data-step={step} data-sub={sub}>
     <div className="chapters">{(Object.keys(CHAPTERS) as ChapterId[]).map(c => { const ch = CHAPTERS[c], idx = GUIDE.map((_, i) => i).filter(i => chapterOf(i) === c);
       return <div key={c} className={`chapter${chapterOf(step) === c ? ' current' : ''}`} style={{ '--ch': ch.color, '--ch-soft': ch.soft } as React.CSSProperties}>
         <span className="chapter-label">{ch.part && <em>{ch.part} · </em>}{ch.label}</span>
         <div className="tour-steps">{idx.map(i => <button key={i} className={i === step ? 'on' : i < step ? 'done' : ''} disabled={busy} title={GUIDE[i].title} aria-label={`Guide step ${i + 1}: ${GUIDE[i].title}`} onClick={() => go(i)}>{i + 1}</button>)}</div>
       </div>; })}</div>
-    <div className="tour-text"><strong>{step + 1}. {t.title}</strong><span>{t.goal}</span></div>
+    <div className="tour-text">{present && <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.02em', color: CHAPTERS[chapterOf(step)].color }}>{CHAPTERS[chapterOf(step)].part ? CHAPTERS[chapterOf(step)].part + ' · ' : ''}{CHAPTERS[chapterOf(step)].label}</span>}<strong>{step + 1}. {t.title}</strong><span>{t.goal}{present && sub < t.subs.length && t.subs.some(x => !x.cont) ? <em className="muted"> · setting up the canvas…</em> : null}</span>
+      {present && t.subs.length > 0 && !t.subs[Math.min(sub, t.subs.length - 1)].figure && <span style={{ display: 'block', marginTop: 4, fontSize: 13, color: 'var(--ink2, #52514e)', maxWidth: 760 }}>{(t.subs[Math.min(sub, t.subs.length - 1)].text).replace(/^Press ▶[.:]? ?/, '').replace(/ ?Continue when you are ready\.?$/, '')}</span>}
+      {figs.length > 0 && <div style={{ display: 'flex', gap: 16, marginTop: 6 }}>{figs.map(f => <div key={f} style={{ width: 300 }}><Figure kind={f} small/></div>)}</div>}</div>
     <div className="tour-nav"><button className="ghost" disabled={busy || step === 0} onClick={() => go(step - 1)}><ChevronLeft size={15}/> Back</button>
-      <button className="ghost" disabled={busy || step === GUIDE.length - 1} onClick={() => go(step + 1)}>Skip step <ChevronRight size={15}/></button>
-      <button className="ghost" aria-label="Leave the guided tour" title="Leave the guided tour" onClick={exit}><X size={15}/></button></div>
+      <button className={present ? 'primary' : 'ghost'} disabled={busy || step === GUIDE.length - 1} onClick={() => go(step + 1)}>{present ? 'Next' : 'Skip step'} <ChevronRight size={15}/></button>
+      <button className="ghost" aria-label={present ? 'Leave the presenter tour' : 'Leave the guided tour'} title={present ? 'Leave the presenter tour' : 'Leave the guided tour'} onClick={exit}><X size={15}/></button></div>
   </div>;
 }
 
@@ -212,7 +222,9 @@ export function Coach({ step, sub, busy, onShow, onContinue, onNext, onExit }: {
   useEffect(() => {
     const sel = s?.target; if (!sel) { setRect(null); setArea(null); return; }
     // every frame, so the ring stays on the target while the canvas moves; an open picker menu counts as part of it
-    let raf = 0, last = '';
+    // the ring and bubble move only once the target has stood still for 0.3 s (9 Dec 2026, Jesse: 'the orange box keeps
+    // jumping around' while the canvas zooms or cards open)
+    let raf = 0, last = '', settle = 0;
     const measure = () => {
       const el = document.querySelector(sel), o = s?.opt ? el?.querySelector(`[data-opt="${s.opt}"]`)?.getBoundingClientRect() : null;
       const r = el?.getBoundingClientRect(), m = el?.querySelector('.chip-menu')?.getBoundingClientRect();
@@ -223,10 +235,10 @@ export function Coach({ step, sub, busy, onShow, onContinue, onNext, onExit }: {
       const v = ok && a ? new DOMRect(Math.min(ok.left, a.left), Math.min(ok.top, a.top), Math.max(ok.right, a.right) - Math.min(ok.left, a.left), Math.max(ok.bottom, a.bottom) - Math.min(ok.top, a.top)) : ok;
       const kk = k + (v ? [v.left, v.top, v.width, v.height].map(Math.round).join() : '');
       const ringAt = o && o.width > 0 ? o : ok, k2 = kk + (ringAt ? [ringAt.left, ringAt.top].map(Math.round).join() : '');
-      if (k2 !== last) { last = k2; setRect(ringAt); setArea(v); }
+      if (k2 !== last) { last = k2; window.clearTimeout(settle); settle = window.setTimeout(() => { setRect(ringAt); setArea(v); }, 300); }
       raf = requestAnimationFrame(measure);
     };
-    measure(); return () => cancelAnimationFrame(raf);
+    measure(); return () => { cancelAnimationFrame(raf); window.clearTimeout(settle); };
   }, [s?.target, step, sub]);
   // the bubble can be dragged by its header (out of the way of what you are looking at); a new step resets it
   const [off, setOff] = useState({ x: 0, y: 0 });

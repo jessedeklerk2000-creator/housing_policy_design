@@ -204,7 +204,7 @@ def test_flat_interest_holds_the_first_value():
 
 
 def test_financial_crisis_alone_drops_the_price_about_21_percent():
-    # The guided tour's crisis-only setup (Guide.tsx, CRISIS): bank on, everything else held still.
+    # The guided tour's crisis-only setup (Guide.tsx, CRISIS): bank on, everything else held still (the three shocks).
     s = Scenario(bank=True, mortgage_scale=0, interest_path="flat", crisis_mortgage_cut=15, crisis_scale=2, crisis_w=True, crisis_w_start_yr=2007.8,
                  crisis_w_fall_yr=0.8, crisis_w_scale=1, crisis_w_on_yr=0.8, crisis_w_recovery_yr=0.8, crisis_start_yr=2011.1, covid_scale=0,
                  income_path="stable", income_growth_pct=0, subsidy_scale=0, rental_subsidy=False, feedback=False)

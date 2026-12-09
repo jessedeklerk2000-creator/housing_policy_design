@@ -110,6 +110,12 @@ export default function App() {
   // Guided tour (12 Nov 2026): the visitor clicks on the canvas; each step starts from its own scenario, and every
   // change made on the canvas runs at once. Sub-steps move on when the canvas reports that the click has happened.
   const [guide, setGuide] = useState<{ step: number; sub: number; n: number } | null>(null);
+  // presenter tour (9 Dec 2026): the guided tour's steps without the pop-ups; each sub-step's 'Show me' runs by itself
+  const [presenting, setPresenting] = useState(false);
+  // in the presenter tour the canvas never zooms onto one card or block (Jesse: 'check the zoom'): a focus becomes a fit
+  const overview = (c: Omit<GuideCmd, 'n'>): Omit<GuideCmd, 'n'> => { const { focus, ...rest } = c; return focus ? { ...rest, fit: true } : rest; };
+  // ... and every card a step plots is open from its start (the disturbance arrows its sub-steps click)
+  const stepPins = (st: (typeof GUIDE)[number]) => presenting ? [...st.pins, ...st.subs.flatMap(x => { const m = /data-id="(d_[a-z_]+)"/.exec(x.show?.click ?? ''); return m && !st.pins.some(p => p.flow === m[1]) ? [{ flow: m[1], q: 's' as const }] : []; })] : st.pins;
   const [snap, setSnap] = useState<Snap | null>(null), [runs, setRuns] = useState(0), [gcmd, setGcmd] = useState<GuideCmd>({ n: 0 });
   // Welcome on every new visit (Jesse, 18 Nov 2026): "seen" is kept per tab (sessionStorage), so a new tab or a new
   // browser session shows it again, but a reload does not (until 18 Nov it was kept for good in localStorage).
@@ -133,12 +139,13 @@ export default function App() {
     if (!catalogue) return;
     const g = GUIDE[i], next = { ...catalogue.defaults, name: `Guided tour ${i + 1}: ${g.title}`, ...g.setup } as Scenario;
     if (g.cbs) setLag(null);
-    setShowCpb(!!g.cpbOverlay); setCpbScale(1); setCpbShift(0); setTour(null); setSlideW(false); setShockRun(null);
+    setShowCpb(!!g.cpbOverlay); setCpbScale(1); setCpbShift(0); setTour(null); setSlideW(!!g.slideW); setShockRun(null);
     setS(next);
     const zn = catalogue.presets.zn;
     const [r, open, znR] = await Promise.all([api<Result>('/runs', next), g.compareOpen ? api<Result>('/runs', { ...next, feedback: false }) : Promise.resolve(null),
       g.zn && zn ? api<Result>('/runs', { ...next, feedback: true, controller: 'zn', kp: zn.kp, ki: zn.ki, kd: zn.kd, derivative_filter: zn.filtered }) : Promise.resolve(null)]);
-    setPinned(open); setZnRun(znR); setResult(r); setS(r.scenario);
+    setPinned(open); setZnRun(znR); setResult(r); setS(r.scenario); void shockFor(r.scenario, !!g.slideW);
+    if (g.closeDock) setGcmd(c => ({ dock: false, n: c.n + 1 }));
     setGuide(old => ({ step: i, sub: 0, n: (old?.n ?? 0) + 1 }));
   });
   // only a snapshot of this step's canvas counts (the canvas resets itself when a step begins)
@@ -150,7 +157,7 @@ export default function App() {
     if (!guide) return;
     const sub = GUIDE[guide.step].subs[guide.sub];
     baseRef.current = gref.current;
-    if (sub?.enter) setGcmd(c => ({ ...sub.enter, n: c.n + 1 }));
+    if (sub?.enter) setGcmd(c => ({ ...(presenting ? overview(sub.enter!) : sub.enter), n: c.n + 1 }));
   }, [guide?.step, guide?.sub, guide?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // a sub-step only counts once the settings have been still for a moment (a slider being dragged is not done yet)
   const changedAt = useRef(0), [tick, setTick] = useState(0);
@@ -170,16 +177,38 @@ export default function App() {
   const guideRun = () => guard(async () => {
     if (!s) return;
     if (result && s.subsidy_path === 'staircase' && result.scenario.subsidy_path === 'staircase' && s.phase_steps !== result.scenario.phase_steps) setPinned(result);
-    const r = await api<Result>('/runs', s); setResult(r); setS(r.scenario);
+    const r = await api<Result>('/runs', s); setResult(r); setS(r.scenario); if (guide && GUIDE[guide.step].slideW) void shockFor(r.scenario, true);
   });
+  // new settings run by themselves after a short pause (9 Dec 2026, Jesse: 'show the faded line directly, not "press ▶"'):
+  // the cards then show the whole path faded at once, and ▶ plays it
+  useEffect(() => { if (!guide || !stale || busy) return; const t = window.setTimeout(() => { void guideRun(); }, 900); return () => window.clearTimeout(t); }, [sKey, guide?.step, stale, busy]); // eslint-disable-line react-hooks/exhaustive-deps
   // a step without a closing line goes straight on to the next one
-  useEffect(() => { const st = guide && GUIDE[guide.step]; if (guide && st && !busy && !st.end && st.subs[st.subs.length - 1]?.cont && guide.sub >= st.subs.length && guide.step < GUIDE.length - 1) void goGuide(guide.step + 1); }, [guide?.sub, guide?.step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const st = guide && GUIDE[guide.step]; if (guide && st && !busy && !presenting && !st.end && st.subs[st.subs.length - 1]?.cont && guide.sub >= st.subs.length && guide.step < GUIDE.length - 1) void goGuide(guide.step + 1); }, [guide?.sub, guide?.step]); // eslint-disable-line react-hooks/exhaustive-deps
   const guideShow = () => {
     if (!guide) return; const sub = GUIDE[guide.step].subs[guide.sub]; if (!sub?.show) return;
     if (sub.show.patch) update(sub.show.patch);
-    if (sub.show.cmd) setGcmd(c => ({ ...sub.show!.cmd, n: c.n + 1 }));
+    if (sub.show.cmd) setGcmd(c => ({ ...(presenting ? overview(sub.show!.cmd!) : sub.show!.cmd), n: c.n + 1 }));
     if (sub.show.click) clickTarget(sub.show.click);
   };
+  // presenter tour: each sub-step does its own 'Show me' (Continue steps just move on); the canvas's own check moves it
+  // on once the click has happened, a fallback after 20 s; at the end of a step it waits for Next
+  const autoRef = useRef('');
+  useEffect(() => {
+    if (!presenting || !guide || busy) return;
+    const sub = GUIDE[guide.step].subs[guide.sub]; if (!sub) return;
+    const k = `${guide.n}:${guide.sub}`; if (autoRef.current === k) return; autoRef.current = k;
+    const me = { n: guide.n, sub: guide.sub };
+    const advance = () => setGuide(x => x && x.n === me.n && x.sub === me.sub ? { ...x, sub: x.sub + 1 } : x);
+    // ▶ is the presenter's own (Jesse, 9 Dec 2026: 'don't start the graphs automatically, let me press it myself'): the step
+    // skips its Play action; the new settings have already run, so the cards show the faded path, ready for ▶
+    if (sub.cont || !sub.show || sub.show.click === 'button.play') { window.setTimeout(advance, 200); return; }
+    window.setTimeout(guideShow, 700);       // after the sub-step's own canvas command has landed
+    window.setTimeout(advance, sub.show.click === 'button.play' ? 25000 : 6000);   // ▶ plays for ~7 s after its run; a click lands at once
+  }); // every render: the ref keeps it to once per sub-step
+  // presenter tour: once a step is set up, one last fit of the whole canvas (the cards move into place after the last zoom)
+  const fitRef = useRef('');
+  useEffect(() => { if (!presenting || !guide || busy || guide.sub < GUIDE[guide.step].subs.length) return; const k = String(guide.n); if (fitRef.current === k) return; fitRef.current = k;
+    window.setTimeout(() => setGcmd(c => ({ fit: true, n: c.n + 1 })), 1500); });
   const g = guide ? GUIDE[guide.step] : null;
   // In the tour, new model parameters (Use in the simulation / Back to the netlist values) run at once, so the
   // canvas shows the new dynamics without pressing Run.
@@ -351,7 +380,7 @@ export default function App() {
     <header className="topbar"><div className="brand"><span className="mark">{mode === 'bank' ? 'A' : 'H'}</span>{mode === 'bank' ? 'ALM Lab' : 'Housing Policy Lab'}</div>
       {/* no Government / Bank switch (Jesse, 27 Nov 2026): the mode comes from the link (?mode=bank), as on the landing page */}
       {mode === 'bank' && <div id="bank-top-slot" className="bank-top-slot" data-no-shot/>}
-      {mode === 'gov' && <div className="top-actions"><button className={guide ? "secondary" : "primary"} data-no-shot title="Where to click, one step at a time" disabled={busy} onClick={() => guide ? setGuide(null) : (seen(), goGuide(0))}>{guide ? "Leave guided tour" : "Guided tour"}</button><button className={tour ? "secondary" : "ghost"} data-no-shot title="The same story without the hand-holding: one click per step, for presenting" disabled={busy} onClick={() => tour ? setTour(null) : (setGuide(null), goTour(0))}>{tour ? "Leave presenter tour" : "Presenter tour"}</button><span className={'mode ' + (s.feedback ? 'closed' : 'open')}>{s.feedback ? 'Feedback on' : 'Feedback off'}</span><button className="ghost" data-no-shot title="Save the whole page as a high-resolution PNG (3x)" disabled={shooting} onClick={screenshot}>{shooting ? <LoaderCircle className="spin" size={16}/> : <Camera size={16}/>} Screenshot page</button><button className="ghost" onClick={() => setLibrary(true)}><FolderOpen size={16}/> Saved <b>{saved.length}</b></button></div>}</header>
+      {mode === 'gov' && <div className="top-actions"><button className={guide ? "secondary" : "primary"} data-no-shot title="Where to click, one step at a time" disabled={busy} onClick={() => guide && !presenting ? setGuide(null) : (seen(), setPresenting(false), setTour(null), goGuide(0))}>{guide && !presenting ? "Leave guided tour" : "Guided tour"}</button><button className={presenting ? "secondary" : "ghost"} data-no-shot title="The guided tour's steps without the pop-ups: each step sets up its canvas by itself, Next moves on" disabled={busy} onClick={() => presenting ? (setGuide(null), setPresenting(false)) : (seen(), setTour(null), setPresenting(true), goGuide(0))}>{presenting ? "Leave presenter tour" : "Presenter tour"}</button><span className={'mode ' + (s.feedback ? 'closed' : 'open')}>{s.feedback ? 'Feedback on' : 'Feedback off'}</span><button className="ghost" data-no-shot title="Save the whole page as a high-resolution PNG (3x)" disabled={shooting} onClick={screenshot}>{shooting ? <LoaderCircle className="spin" size={16}/> : <Camera size={16}/>} Screenshot page</button><button className="ghost" onClick={() => setLibrary(true)}><FolderOpen size={16}/> Saved <b>{saved.length}</b></button></div>}</header>
     {mode === 'bank' ? <main className="workspace wide bank-full"><BankMode/></main> : <>
     <main className="workspace wide">
       {error && <div role="alert" className="notice bad">{error}<button aria-label="Dismiss" onClick={() => setError('')}><X size={15}/></button></div>}
@@ -361,8 +390,8 @@ export default function App() {
 
       {/* One canvas: scenario and policy in the left dock, analyses on the canvas and in the right dock, results below. */}
       {tour && <TourBar step={tour.step} go={goTour} exit={() => setTour(null)} busy={busy}/>}
-      {guide && <GuideBar step={guide.step} go={goGuide} exit={() => setGuide(null)} busy={busy}/>}
-      <div><ModelMap forceChips={(() => { const t = guide ? GUIDE[guide.step].subs.map(x => x.target ?? '').join(' ') : ''; return { ctrl: /chip-(subsidy|controller|share)/.test(t), market: /chip-(income|shocks|bank)/.test(t) }; })()} guideCmd={gcmd} onSnap={setSnap} tour={guide && g ? { n: 1000 + guide.n, guide: true, pins: g.pins, cbs: g.cbs, compare: !!(g.compare || g.compareOpen), compareLabel: g.compareOpen ? (g.setup.subsidy_scale === 0 ? 'no rule, no subsidy (grey dashed)' : 'no rule, historical subsidies (grey dashed)') : 'previous run (grey dashed)', rejectSize: g.rejectSize, robust: g.zn, robustOnly: g.robustOnly } : tour ? { n: tour.n, pins: TOUR[tour.step].pins, ident: TOUR[tour.step].ident, tuning: TOUR[tour.step].tuning, compare: TOUR[tour.step].compare, cbs: TOUR[tour.step].cbs, expand: TOUR[tour.step].expand, formulas: TOUR[tour.step].formulas, reject: TOUR[tour.step].reject, robust: TOUR[tour.step].robust } : undefined} scenario={s} result={result} pinned={pinned} shockShow={slideW ? shockRun : null} zn={guide ? (g?.zn ? znRun : null) : tour && TOUR[tour.step].robust ? znRun : null} busy={busy} run={guide ? guideRun : simulate} stale={stale} setFeedback={feedback => update({ feedback })} update={update} design={design} setDesign={setDesign} cbs={cbs} lag={lag ?? cbs?.lag_months ?? 0} cpb={cpbShown}
+      {guide && <GuideBar step={guide.step} go={goGuide} exit={() => { setGuide(null); setPresenting(false); }} busy={busy} present={presenting} sub={guide.sub}/>}
+      <div><ModelMap forceChips={(() => { const t = guide ? GUIDE[guide.step].subs.map(x => x.target ?? '').join(' ') : ''; return { ctrl: /chip-(subsidy|controller|share)/.test(t), market: /chip-(income|shocks|bank)/.test(t) }; })()} guideCmd={gcmd} onSnap={setSnap} tour={guide && g ? { n: 1000 + guide.n, guide: true, pins: stepPins(g), cbs: g.cbs, compare: !!(g.compare || g.compareOpen), compareLabel: g.compareOpen ? (g.setup.subsidy_scale === 0 ? 'no rule, no subsidy (grey dashed)' : 'no rule, historical subsidies (grey dashed)') : 'previous run (grey dashed)', rejectSize: g.rejectSize, robust: g.zn, robustOnly: g.robustOnly } : tour ? { n: tour.n, pins: TOUR[tour.step].pins, ident: TOUR[tour.step].ident, tuning: TOUR[tour.step].tuning, compare: TOUR[tour.step].compare, cbs: TOUR[tour.step].cbs, expand: TOUR[tour.step].expand, formulas: TOUR[tour.step].formulas, reject: TOUR[tour.step].reject, robust: TOUR[tour.step].robust } : undefined} scenario={s} result={result} pinned={pinned} shockShow={slideW ? shockRun : null} zn={guide ? (g?.zn ? znRun : null) : tour && TOUR[tour.step].robust ? znRun : null} busy={busy} run={guide ? guideRun : simulate} stale={stale} setFeedback={feedback => update({ feedback })} update={update} design={design} setDesign={setDesign} cbs={cbs} lag={lag ?? cbs?.lag_months ?? 0} cpb={cpbShown}
         left={<><div className="left-head"><div><p className="eyebrow">Disturbances d</p><h3>Economic scenario</h3></div><button className="ghost small" title="Back to the start values: every slider, switch, controller and model parameter" onClick={() => update({ ...catalogue.defaults, name: s.name })}><RotateCcw size={14}/> Reset all</button></div><p className="muted small">Scales of the historical inputs; 1.00 is the netlist path. Click a group to open it. A dot marks a group that differs from the start values. Run again to see the effect.</p>{scenarioControls}<hr/><p className="eyebrow">Reference r and controller</p><h3>Policy</h3>{policyControls}<button className="primary" disabled={busy} onClick={simulate}><Play size={15}/> Run simulation</button></>}/></div>
 
 
@@ -398,7 +427,7 @@ export default function App() {
     </main>
     <footer className="action-bar" data-no-shot><div className="row"><span className="muted small">One canvas: scenario and policy left, analyses on the canvas and right, results below.</span></div>
       <div className="row"><button className="ghost" disabled={busy} onClick={save}><Save size={15}/> Save</button>{result && <button className="ghost" onClick={exportRun}><Download size={15}/> Export</button>}<button className="secondary" disabled={busy} onClick={both}><GitCompare size={15}/> Run open and closed</button><button className="primary" disabled={busy} onClick={simulate}>{busy ? <LoaderCircle className="spin" size={15}/> : <Play size={15}/>} Run simulation</button></div></footer>
-    {guide && <Coach step={guide.step} sub={guide.sub} busy={busy} onShow={guideShow} onContinue={() => setGuide(x => x && ({ ...x, sub: x.sub + 1 }))} onNext={() => goGuide(guide.step + 1)} onExit={() => setGuide(null)}/>}
+    {guide && !presenting && <Coach step={guide.step} sub={guide.sub} busy={busy} onShow={guideShow} onContinue={() => setGuide(x => x && ({ ...x, sub: x.sub + 1 }))} onNext={() => goGuide(guide.step + 1)} onExit={() => setGuide(null)}/>}
     {welcome && !guide && !tour && <Welcome start={i => { seen(); void goGuide(i); }} close={seen}/>}
     </>}
     {library && <div className="backdrop"><section className="modal" role="dialog" aria-modal="true" aria-label="Saved scenarios"><div className="policy-head"><h2>Saved scenarios</h2><button className="ghost" aria-label="Close" onClick={() => setLibrary(false)}><X size={16}/></button></div>

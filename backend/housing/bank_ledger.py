@@ -417,3 +417,36 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     values = {k: [round(float(x), 4) if keep else None for x, keep in zip(a, valid)] for k, a in v.items()}
     return dict(version="bank-ledger-comp-1", groups=groups, accounts=defs, values=values, links=[], thresholds=THRESHOLDS,
                 basis="The competitor's statements, from its stocks and flows in the same run.")
+
+
+def ledger_gov(tr: dict, b: dict, grid_years: np.ndarray, sim_years: np.ndarray, valid: np.ndarray) -> dict:
+    """The Tax administration's statements (9 Dec 2026, Jesse: 'a dashboard in the tax administration, as the bank's'): the
+    budget (income tax and VAT in, the owner-occupier subsidy out) and the account, from the run's own flows."""
+    T = lambda k: np.interp(grid_years, sim_years, np.nan_to_num(np.asarray(tr[k], dtype=float))) if k in tr else 0 * grid_years
+    tax, vat, sub, acc_ = T("I(Income_tax)"), T("I(Vat)"), T("I(Bk_gov_sub)"), T("I(Bk_gov_acc)")
+    gross, cons = T("I(Incomeactual)"), T("I(Consumption)")
+    v: dict[str, np.ndarray] = {}
+    defs: dict[str, dict] = {}
+    py, src = "model units / year", "Bank netlist: Government"
+
+    def acc(key, label, formula, value, inputs=(), unit=py, note=""):
+        defs[key] = dict(id=key, label=label, formula=formula, inputs=list(inputs), unit=unit, source=src, note=note, sign=1)
+        v[key] = np.asarray(value, dtype=float)
+
+    acc("income_tax", "Income tax", "income-tax rate × gross income (B§Income_tax, at the income port)", tax)
+    acc("vat", "VAT", "VAT rate ÷ (1 + VAT rate) × consumption (B§VAT, at the consumption port)", vat)
+    acc("revenue", "Revenue", "income tax + VAT", tax + vat, ["income_tax", "vat"])
+    acc("subsidy", "Owner-occupier subsidy", "the scenario's step + the Housing ministry's controller (closed loop)", sub)
+    acc("result", "Revenue − subsidy", "revenue − subsidy (other spending is not in the model)", tax + vat - sub, ["revenue", "subsidy"])
+    acc("revenue_change", "Revenue above the start", "revenue − revenue at the start", tax + vat - (tax + vat)[0], ["revenue"])
+    acc("account", "Account: change since the start", "∫ (revenue above the start − subsidy) dt", acc_, ["revenue_change", "subsidy"], "model units")
+    acc("tax_rate", "Income-tax rate", "income tax ÷ gross income", 100 * tax / np.maximum(gross, 1e-9), ["income_tax"], "%", "Start rate 30%: a demo value to source.")
+    acc("vat_rate", "VAT rate", "VAT ÷ (consumption − VAT)", 100 * vat / np.maximum(cons - vat, 1e-9), ["vat"], "%", "Start rate 15%: a demo value to source.")
+    groups = [dict(id="budget", label="Budget", sections=[dict(label="Revenue", accounts=["income_tax", "vat", "revenue"]),
+                                                          dict(label="Spending", accounts=["subsidy"]),
+                                                          dict(label="Result", accounts=["result"])]),
+              dict(id="account", label="Account", sections=[dict(label="Account", accounts=["revenue_change", "account"]),
+                                                            dict(label="Rates", accounts=["tax_rate", "vat_rate"])])]
+    values = {k: [round(float(x), 4) if keep else None for x, keep in zip(a, valid)] for k, a in v.items()}
+    return dict(version="gov-ledger-1", groups=groups, accounts=defs, values=values, links=[], thresholds={},
+                basis="The Tax administration's books, from the run's own flows: income tax and VAT in, the subsidy out.")

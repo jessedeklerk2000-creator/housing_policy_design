@@ -942,6 +942,12 @@ def simulate(overrides: dict | None = None, alm_on: bool = True, housing_feedbac
                     tt[f"Port:bc{i}"] = [round(float(x), 3) for x in np.interp(yrs, tr["time"] / YR, np.nan_to_num(tr[f"I(Bk_bc{i})"]))]
                     tt[f"Port:cpc{i}"] = [round(float(x) * 100, 4) for x in np.interp(yrs, tr["time"] / YR, np.nan_to_num(tr[f"I(Bk_cpc{i})"]))]
             run_result["portfolio_tau"] = ((N_VINT - np.arange(N_VINT) - 0.5) * b["T_fix"] / N_VINT).tolist()
+            # the Tax administration's statements (9 Dec 2026)
+            from .bank_ledger import ledger_gov
+            lg = ledger_gov(tr, b, yrs, tr["time"] / YR, np.ones(yrs.size, dtype=bool))
+            for k, vals in lg["values"].items():
+                tt["LedgerG:" + k] = vals
+            run_result["ledger_gov"] = {k: lg[k] for k in ("version", "groups", "accounts", "links", "basis", "thresholds")}
             if b["competitor"] > 0:  # the competitor's statements (its tile opens into them)
                 from .bank_ledger import ledger_comp
                 lc = ledger_comp(tr, b, e, yrs, tr["time"] / YR, np.ones(yrs.size, dtype=bool))

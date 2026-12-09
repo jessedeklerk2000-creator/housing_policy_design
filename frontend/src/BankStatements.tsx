@@ -56,7 +56,7 @@ function originsOf(id: string, accounts: Record<string, { inputs: string[] }>, s
   return [...own, ...[...(accounts[id]?.inputs ?? []), ...(VIA[id] ?? [])].flatMap(i => originsOf(i, accounts, seen))];
 }
 
-export function BankStatements({ part = 'all', only, comp = false, compare = false, autoPlots }: { part?: 'all' | 'statements' | 'ratios'; only?: string; comp?: boolean; compare?: boolean; autoPlots?: string[] }) {  // comp: the competitor's statements; compare: plots show both banks (30 Nov 2026)
+export function BankStatements({ part = 'all', only, comp = false, compare = false, autoPlots, gov = false }: { part?: 'all' | 'statements' | 'ratios'; only?: string; comp?: boolean; compare?: boolean; autoPlots?: string[]; gov?: boolean }) {  // gov: the Tax administration's books (9 Dec 2026)  // comp: the competitor's statements; compare: plots show both banks (30 Nov 2026)
   const { result, at } = useContext(AtContext);
   const litAll = useContext(LitAcctCtx);
   const [all, setAll] = useState(false), [open, setOpen] = useState<Set<string>>(new Set()), [plots, setPlots] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Record<string, [number, number]>>({});
@@ -64,9 +64,9 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
   // plots a tour step opens (account ids of this statement)
   const autoKey = (autoPlots ?? []).join(',');
   useEffect(() => { if (only && autoKey) setPlots(new Set(autoKey.split(',').map(id => `${only}/${id}`))); }, [only, autoKey]);
-  const other = comp ? 'Ledger:' : 'LedgerC:', hasOther = (id: string) => !!result && !!readTrace(result, other + id)?.some(x => x != null && x !== 0);
-  const L: Ledger | undefined = comp ? result?.ledger_comp : result?.ledger, PRE = comp ? 'LedgerC:' : 'Ledger:';
-  const report = useContext(OriginCtx), owner = (comp ? 'c:' : '') + (only ?? part), openKey = [...open].sort().join('|');
+  const other = comp ? 'Ledger:' : 'LedgerC:', hasOther = (id: string) => !gov && !!result && !!readTrace(result, other + id)?.some(x => x != null && x !== 0);
+  const L: Ledger | undefined = gov ? result?.ledger_gov : comp ? result?.ledger_comp : result?.ledger, PRE = gov ? 'LedgerG:' : comp ? 'LedgerC:' : 'Ledger:';
+  const report = useContext(OriginCtx), owner = (gov ? 'g:' : comp ? 'c:' : '') + (only ?? part), openKey = [...open].sort().join('|');
   useEffect(() => { if (!L) return; const ids = [...new Set([...open].flatMap(k => originsOf(k.split('/').pop()!, L.accounts)))];
     const balIds = new Set((L.groups.find(g => g.id === 'balance')?.sections ?? []).flatMap(x => x.accounts));
     const accts: Record<string, string[]> = {};
@@ -121,8 +121,8 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
     </div>;
   };
   const zeroRun = (id: string) => series(id).every(v => Math.abs(v ?? 0) < 1e-6);
-  const shown = (id: string) => all || !(CHECKS.has(id) || DETAIL.has(id) || zeroRun(id));
-  const more = (ids: string[]) => { const n = ids.filter(id => CHECKS.has(id) || DETAIL.has(id) || zeroRun(id)).length;
+  const shown = (id: string) => all || !(CHECKS.has(id) || DETAIL.has(id) || (!gov && zeroRun(id)));   // the government's lines show at 0 too
+  const more = (ids: string[]) => { const n = ids.filter(id => CHECKS.has(id) || DETAIL.has(id) || (!gov && zeroRun(id))).length;
     return n ? <button className="stmt-more" onClick={() => setAll(a => !a)}>{all ? 'Show fewer lines' : `Show all lines (${n} more)`}</button> : null; };
   const block = (gid: string) => {
     const g = L.groups.find(x => x.id === gid); if (!g) return null;  // e.g. the equity statement, removed 26 Nov 2026

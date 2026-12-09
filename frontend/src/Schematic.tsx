@@ -283,10 +283,38 @@ export function PartBreadboard({ part, K, filtered, close }: { part: Part; K: [n
   </svg>;
 }
 
+/** The whole PID on one breadboard (9 Dec 2026, Jesse: 'an option to zoom in to the full breadboard instead of P, I and D
+ *  separately'): the error feeds three inverting stages (P: amplifier, I: integrator, D: differentiator, with the filter
+ *  when it is on) and an inverting summing amplifier adds them, which also restores the sign: u = Kp e + Ki ∫e + Kd de/dt.
+ *  Normalised component values (model units), as on the part breadboards. */
+export function FullBreadboard({ K, filtered, close }: { K: [number, number, number]; filtered: boolean; close: () => void }) {
+  const w = 1100, h = 860, x0 = 140, ys = [270, 480, 690], xs = 600, ym = ys[1];
+  const P = stage(x0, ys[0], res(x0, ys[0], 150, 'R_in', '1', 'pin'), res(x0 + 210, ys[0] - 110, 100, 'R_f = Kp', num(K[0]), 'pf'), 'p');
+  const I = stage(x0, ys[1], res(x0, ys[1], 150, 'R = 1/Ki', num(1 / K[1]), 'iin'), cap(x0 + 210, ys[1] - 110, 100, 'C', '1', 'if'), 'i');
+  const D = stage(x0, ys[2], filtered ? <g key="din">{res(x0, ys[2], 70, 'R_s', 'filter', 'ds')}{cap(x0 + 70, ys[2], 80, 'C', '1', 'dc')}</g> : cap(x0, ys[2], 150, 'C', '1', 'dc'),
+    res(x0 + 210, ys[2] - 110, 100, 'R = Kd', num(K[2]), 'df'), 'd');
+  return <svg className="circuit embedded" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Full PID breadboard">
+    {BREADBOARD}<rect x={0} y={0} width={w} height={h} fill="url(#breadboard)"/>
+    <g className="bb-head" role="button" tabIndex={0} onClick={e => { e.stopPropagation(); close(); }}><rect x={10} y={20} width={w - 20} height={46} rx={6}/><text x={30} y={52}>PID · the whole controller: three stages and a summing amplifier</text><text x={w - 40} y={55} textAnchor="middle" className="bb-close">−</text></g>
+    {W([[20, ym], [100, ym]], 'in')}<text className="port-label" x={24} y={ym - 14}>error</text>
+    {W([[100, ys[0]], [100, ys[2]]], 'split')}<circle className="bb-dot" cx={100} cy={ym} r={5}/>
+    {ys.map((y, i) => <g key={'w' + i}>{W([[100, y], [x0, y]], 'a' + i)}<text className="port-sub" x={x0 + 40} y={y + 44}>{['P', 'I', 'D'][i]}</text></g>)}
+    {P}{I}{D}
+    {/* summing amplifier: one input resistor per stage into its − input; feedback R = 1 */}
+    {ys.map((y, i) => <g key={'s' + i}>{W([[x0 + 330, y], [x0 + 350, y]], 'o' + i)}{res(x0 + 350, y, 90, 'R', '1', 'sr' + i)}{W(i === 1 ? [[x0 + 440, y], [xs, y]] : [[x0 + 440, y], [xs, y], [xs, ym]], 'j' + i)}</g>)}
+    <circle className="bb-dot" cx={xs} cy={ym} r={6}/>
+    {stage(xs, ym, W([[xs, ym], [xs + 150, ym]], 'sin'), res(xs + 210, ym - 110, 100, 'R', '1', 'sf'), 'sum')}
+    {W([[xs + 330, ym], [w - 20, ym]], 'out')}<text className="port-label" x={w - 30} y={ym - 14} textAnchor="end">u (subsidy)</text>
+    <text className="bb-law" x={w / 2} y={h - 46}>{`u = ${num(K[0])} · e + ${num(K[1])} · ∫e dt + ${num(K[2])} · de/dt${filtered ? ' (D filtered)' : ''}`}</text>
+    <text className="bb-note" x={w / 2} y={h - 18}>Normalised values (model units). Each stage inverts; the summing amplifier inverts again, so the sign is restored. Click a P, I or D box for one part alone.</text>
+  </svg>;
+}
+
 // alm (9 Dec 2026): the Government of the ALM model: no rental path; the owner box is the scenario's subsidy step, which adds
 // to the controller's output in both modes (I§Gov_step on N031)
 export function ControllerCircuit({ map, scenario, selection, pick, step, alm }: { map: MapData; scenario: Scenario; selection: Selection; pick: (s: Selection) => void; step?: (k: GainKey, up: boolean) => void; alm?: boolean }) {
-  const [part, setPart] = useState<Part | null>(null);
+  const [part, setPart] = useState<Part | 'ALL' | null>(null);
+  if (part === 'ALL') return <FullBreadboard K={[scenario.kp, scenario.ki, scenario.kd]} filtered={scenario.derivative_filter} close={() => setPart(null)}/>;
   if (part) return <PartBreadboard part={part} K={[scenario.kp, scenario.ki, scenario.kd]} filtered={scenario.derivative_filter} close={() => setPart(null)}/>;
   const stepper = (x: number, y: number, k: GainKey, s = 1) => step && <g className="gain-arrows">
     {([[true, -1], [false, 1]] as const).map(([up, d]) => <g key={String(up)} role="button" tabIndex={0} aria-label={`${k} ${up ? 'up' : 'down'}`} onClick={ev => { ev.stopPropagation(); step(k, up); pick({ kind: 'agent', id: 'controller' }); }}>
@@ -332,7 +360,9 @@ export function ControllerCircuit({ map, scenario, selection, pick, step, alm }:
       <text className="port-label" x={10} y={222}>error</text><text className="port-label" x={1090} y={222} textAnchor="end">u2</text><text className="port-label" x={1090} y={382} textAnchor="end">u1</text>
     </svg>;
   }
-  return <svg className="circuit embedded" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label="Controller circuit">
+  const full = <g className="part-zoom" role="button" tabIndex={0} aria-label="Open the full breadboard" onClick={ev => { ev.stopPropagation(); setPart('ALL'); }}>
+    <rect x={10} y={10} width={250} height={40} rx={6}/><text x={135} y={37} textAnchor="middle" style={{ fontSize: 20, fontWeight: 600 }}>+ Full breadboard</text></g>;
+  return <svg className="circuit embedded" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label="Controller circuit">{full}
     {path([[0, 240], [160, 240]], closed, 'e')}{path([[160, 240], [160, 100], [330, 100]], closed, 'p')}{path([[160, 240], [330, 240]], closed, 'i')}{path([[160, 240], [160, 380], [330, 380]], closed, 'd')}
     {path([[610, 100], [700, 100], [700, 216]], closed, 'po')}{path([[610, 240], [676, 240]], closed, 'io')}{path([[610, 380], [700, 380], [700, 264]], closed, 'do')}
     {path([[724, 240], [930, 240]], closed, 'pid-out')}{path([[930, 140], [930, 240]], alm || !closed, 'hist-out')}{path([[930, 240], [1100, 240]], true, 'u2')}{!alm && path([[1060, 400], [1100, 400]], true, 'u1')}
