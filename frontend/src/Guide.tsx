@@ -195,7 +195,7 @@ export function clickTarget(sel: string) {
 /** Top bar of the guided tour: the steps, the goal of this one, Back / Next / leave. */
 // present (9 Dec 2026, Jesse: 'the presenter tour follows the same steps as the guided tour, without the pop-ups'): the same
 // steps; each sets up its canvas by itself (App runs the guide's own 'Show me' actions), and Next moves on.
-export function GuideBar({ step, go, exit, busy, present = false, sub = 0 }: { step: number; go: (i: number) => void; exit: () => void; busy: boolean; present?: boolean; sub?: number }) {
+export function GuideBar({ step, go, exit, busy, present = false, sub = 0, setSub }: { step: number; go: (i: number) => void; exit: () => void; busy: boolean; present?: boolean; sub?: number; setSub?: (k: number) => void }) {
   const t = GUIDE[step], figs = present ? [...new Set(t.subs.flatMap(x => x.figure ? [x.figure] : []))] : [];
   return <div className={'tour-bar guide-bar' + (present ? ' presenting' : '')} role="region" aria-label={present ? 'Presenter tour' : 'Guided tour'} data-no-shot data-step={step} data-sub={sub}>
     <div className="chapters">{(Object.keys(CHAPTERS) as ChapterId[]).map(c => { const ch = CHAPTERS[c], idx = GUIDE.map((_, i) => i).filter(i => chapterOf(i) === c);
@@ -203,12 +203,15 @@ export function GuideBar({ step, go, exit, busy, present = false, sub = 0 }: { s
         <span className="chapter-label">{ch.part && <em>{ch.part} · </em>}{ch.label}</span>
         <div className="tour-steps">{idx.map(i => <button key={i} className={i === step ? 'on' : i < step ? 'done' : ''} disabled={busy} title={GUIDE[i].title} aria-label={`Guide step ${i + 1}: ${GUIDE[i].title}`} onClick={() => go(i)}>{i + 1}</button>)}</div>
       </div>; })}</div>
-    <div className="tour-text">{present && <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.02em', color: CHAPTERS[chapterOf(step)].color }}>{CHAPTERS[chapterOf(step)].part ? CHAPTERS[chapterOf(step)].part + ' · ' : ''}{CHAPTERS[chapterOf(step)].label}</span>}<strong>{step + 1}. {t.title}</strong><span>{t.goal}{present && sub < t.subs.length && t.subs.some(x => !x.cont) ? <em className="muted"> · setting up the canvas…</em> : null}</span>
-      {present && t.subs.length > 0 && !t.subs[Math.min(sub, t.subs.length - 1)].figure && <span style={{ display: 'block', marginTop: 4, fontSize: 13, color: 'var(--ink2, #52514e)', maxWidth: 760 }}>{(t.subs[Math.min(sub, t.subs.length - 1)].text).replace(/^Press ▶[.:]? ?/, '').replace(/ ?Continue when you are ready\.?$/, '')}</span>}
-      {figs.length > 0 && <div style={{ display: 'flex', gap: 16, marginTop: 6 }}>{figs.map(f => <div key={f} style={{ width: 300 }}><Figure kind={f} small/></div>)}</div>}</div>
+    <div className="tour-text"><strong>{step + 1}. {t.title}</strong><span>{t.goal}</span></div>
     <div className="tour-nav"><button className="ghost" disabled={busy || step === 0} onClick={() => go(step - 1)}><ChevronLeft size={15}/> Back</button>
       <button className={present ? 'primary' : 'ghost'} disabled={busy || step === GUIDE.length - 1} onClick={() => go(step + 1)}>{present ? 'Next' : 'Skip step'} <ChevronRight size={15}/></button>
       <button className="ghost" aria-label={present ? 'Leave the presenter tour' : 'Leave the guided tour'} title={present ? 'Leave the presenter tour' : 'Leave the guided tour'} onClick={exit}><X size={15}/></button></div>
+    {present && (() => { const cur = t.subs[Math.min(sub, t.subs.length - 1)]; const story = cur && !cur.figure ? cur.text.replace(/^Press ▶[.:]? ?/, '').replace(/ ?Continue when you are ready\.?$/, '') : '';
+      const k = Math.min(sub, t.subs.length - 1), nav = t.subs.length > 1 && setSub ? <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flex: 'none' }}>
+        <button className="ghost small" style={{ padding: '0 6px', minHeight: 0 }} aria-label="Previous text" disabled={k === 0} onClick={() => setSub(k - 1)}>‹</button><small className="muted">{k + 1}/{t.subs.length}</small>
+        <button className="ghost small" style={{ padding: '0 6px', minHeight: 0 }} aria-label="Next text" disabled={k >= t.subs.length - 1} onClick={() => setSub(k + 1)}>›</button></span> : null;
+      return story || figs.length ? <div className="presenter-story">{nav}{story}{figs.length > 0 && <div style={{ display: 'flex', gap: 16 }}>{figs.map(f => <div key={f} style={{ width: 150 }}><Figure kind={f} small/></div>)}</div>}</div> : null; })()}
   </div>;
 }
 

@@ -962,8 +962,8 @@ button.bus-ceo { cursor:pointer; font-family:inherit; } button.bus-ceo:hover { b
 .scen-compact .slider { margin:6px 0; } .scen-compact .slider small:empty { display:none; }
 .bank-scen { align-self:flex-start; border-bottom:1px solid var(--line); border-bottom-right-radius:8px; }  /* only as tall as its content (7 Dec 2026) */
 
-/* presenter tour (9 Dec 2026): chapters and buttons on the first row, the text across the full width under them */
-.tour-bar.presenting { grid-template-columns:1fr auto; row-gap:8px; }
-.tour-bar.presenting .chapters { grid-column:1; grid-row:1; }
-.tour-bar.presenting .tour-nav { grid-column:2; grid-row:1; }
-.tour-bar.presenting .tour-text { grid-column:1 / -1; grid-row:2; flex-direction:column; align-items:flex-start; }
+/* presenter tour (9 Dec 2026): compact; row 1 chapters | title and goal | buttons, row 2 the story line, small (it must
+   leave the canvas in view) */
+.tour-bar.presenting { grid-template-columns:auto 1fr auto; row-gap:4px; padding:6px 12px; }
+.tour-bar.presenting .tour-text { flex-direction:row; flex-wrap:wrap; align-items:baseline; gap:0 10px; }
+.tour-bar.presenting .presenter-story { grid-column:1 / -1; grid-row:2; font-size:12.5px; line-height:1.4; color:#3c4a45; display:flex; gap:16px; align-items:center; }
