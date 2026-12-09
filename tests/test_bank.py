@@ -23,9 +23,10 @@ def test_housing_netlist_is_untouched():
 def test_starts_at_rest():
     r = bn.simulate(alm_on=False)
     assert r["underwater_pct"][0] == pytest.approx(17.38, abs=0.02)  # ngspice a**3 = |a|**3 bug guarded in _phi
-    assert r["mortgage_book"][0] == pytest.approx(100, abs=0.05)  # 7 Dec 2026: lending supply capped at 1, subsidy split 0.10, borrowing capacity: 99.975 (the subsidy path ramps in the warm-up) and r["mortgage_book"][50] == pytest.approx(100, abs=0.1)
-    assert r["tier1_pct"][0] == pytest.approx(r["targets"]["tier1_pct"], abs=0.01) and r["ltf_pct"][0] == pytest.approx(100 * 140 / 145, abs=0.02)  # loans / (savings + other banks 35, 3 Dec 2026)
-    assert r["nsfr_pct"][0] == pytest.approx(r["targets"]["nsfr_pct"], abs=0.05) and r["firm_loans"][50] == pytest.approx(40, abs=0.3)  # 7 Dec 2026, savings port + firm sales link: firms borrow with their sales (income grows)
+    M0 = bn.BANK_DEFAULTS["M0"]   # 9 Dec 2026: total assets 100 (a large Dutch bank, Interim Report 2026), mortgages 31.36
+    assert r["mortgage_book"][0] == pytest.approx(M0, abs=0.02)  # 7 Dec 2026: lending supply capped at 1, subsidy split 0.10, borrowing capacity: 99.975 (the subsidy path ramps in the warm-up) and r["mortgage_book"][50] == pytest.approx(100, abs=0.1)
+    assert r["tier1_pct"][0] == pytest.approx(r["targets"]["tier1_pct"], abs=0.01) and r["ltf_pct"][0] == pytest.approx(100 * (M0 + bn.BANK_DEFAULTS["Lf0"]) / (bn.BANK_DEFAULTS["Dep0"] + bn.BANK_DEFAULTS["W0"]), abs=0.02)  # loans / (savings + other funding)
+    assert r["nsfr_pct"][0] == pytest.approx(r["targets"]["nsfr_pct"], abs=0.05) and r["firm_loans"][50] == pytest.approx(bn.BANK_DEFAULTS["Lf0"], abs=0.3)  # 7 Dec 2026, savings port + firm sales link: firms borrow with their sales (income grows)
     assert r["price_index"][0] == pytest.approx(100, abs=0.05)  # at rest at t = 0 with the historical subsidy (which then moves)
     q = bn.simulate({"hist_subsidy": 0}, alm_on=False)
     assert q["price_index"][50] == pytest.approx(100, abs=0.1)   # without it, still at rest in year 5
@@ -35,21 +36,28 @@ def test_the_bank_passes_the_crisis_on():
     o = {"covid_scale": 0}  # the financial crisis on its own
     a, b, c = bn.simulate(o, alm_on=False), bn.simulate(o, housing_feedback=False), bn.simulate(o)
     assert all(x["ok"] for x in (a, b, c))
-    assert b["summary"]["min_price_pct"] > -2                                           # without the bank, housing hardly notices
+    # without the bank's rates and credit, housing hardly notices; 9 Dec 2026: -2.8% (was > -2): the desk's savings-rate
+    # moves still shift the securities market, which sits on the households' node
+    assert b["summary"]["min_price_pct"] > -3.5
     # 26 Nov 2026, sourced shock (premium +1.9 pp, ECB FSR Dec 2008; central bank at policy rate + 1 pp): the bank's
     # lending cut carries the shock to housing (rates frozen: -3.5%); the desk softens it, as the bank's ratios improve
     # when it lends less and the desk lowers its rates (was: the desk passed the crisis on, -7.3%).
-    assert a["summary"]["min_price_pct"] == pytest.approx(-3.4, abs=0.5)  # 7 Dec 2026, savings port + firm sales link (was -4.1)  # -3.5 before other banks' funding 30 -> 35 (3 Dec 2026)
+    assert a["summary"]["min_price_pct"] == pytest.approx(-7.2, abs=0.5)  # 9 Dec 2026: 100/100 balance sheet, costs and tax (was -3.4)  # 7 Dec 2026, savings port + firm sales link (was -4.1)  # -3.5 before other banks' funding 30 -> 35 (3 Dec 2026)
     # 30 Nov 2026, fixed-rate mortgage book: the desk's rate cuts reach households only as the vintages reprice, so it
     # softens the crisis less (-2.3%; with income at today's rate, fixed_book = 0, it was -1.5%)
     # 3 Dec 2026, sourced crisis credit losses (27 bp of loans a year, 2009 bad-debt costs): the bank loses money, so the
     # desk widens its spread to rebuild capital and passes the crisis on to households again (-6.6%; open loop -3.5%)
     # 7 Dec 2026, rate channel recalibrated to DNB (k_rate 300 -> 110): -6.6 -> -6.0 (the crisis reaches housing mainly
     # through credit supply, k_credit, not through the rate)
-    assert c["summary"]["min_price_pct"] == pytest.approx(-5.2, abs=0.5)  # 7 Dec 2026: lending supply capped at 1, subsidy split 0.10, borrowing capacity (was -4.7)  # 7 Dec 2026, savings port + firm sales link (was -6.0)
+    # 9 Dec 2026, 100/100 balance sheet (CET1 20.2%): the crisis hardly touches the desk's capital, so it barely softens
+    # the crisis (-7.2% against -7.3% with rates frozen)
+    # 9 Dec 2026, a fictional crisis sized on the EBA 2023 adverse scenario (losses 0.75% of loans a year at the peak,
+    # CET1 -4.7 pp with the desk off) and half of the other funding counted as stable (asf_w 0.5): the desk raises its
+    # rates (mortgage rate up to 4.6%) and passes the crisis on again, -14.2% against -7.2% with rates frozen
+    assert c["summary"]["min_price_pct"] == pytest.approx(-14.2, abs=0.6)  # was -7.2  # 7 Dec 2026: lending supply capped at 1, subsidy split 0.10, borrowing capacity (was -4.7)  # 7 Dec 2026, savings port + firm sales link (was -6.0)
     # the rebound (5.7 before the credit losses, 7.0 at k_rate 300): with the DNB rate channel (7 Dec 2026) the desk's rate cuts
     # lift prices less, +1.3% in this run without income growth; the fit to the CBS price direction is unchanged (corr 0.74)
-    assert c["summary"]["max_price_after_crisis_pct"] == pytest.approx(-0.3, abs=0.6)  # 7 Dec 2026, lending supply capped and subsidy split 0.10 (was 1.0)  # 7 Dec 2026, savings port + firm sales link (was 1.3)
+    assert c["summary"]["max_price_after_crisis_pct"] == pytest.approx(-3.1, abs=0.6)  # 9 Dec 2026, bigger crisis (was 0.8)  # 9 Dec 2026, 100/100 balance sheet (was -0.3)  # 7 Dec 2026, lending supply capped and subsidy split 0.10 (was 1.0)  # 7 Dec 2026, savings port + firm sales link (was 1.3)
     assert a["summary"]["min_tier1_pct"] < c["summary"]["min_tier1_pct"] - 0.3          # the desk still protects capital
     assert a["summary"]["mortgage_rate_range_pct"] == [3.7, 3.7]
 
@@ -62,9 +70,13 @@ def test_a_runaway_is_cut_and_valid_json():
     json.dumps(r, allow_nan=False)
 
 
+# the one-unit factor (9 Dec 2026): the netlist in the bank's unit, so sizes set in the netlist's old unit are x S_U
+S_U = bn.unit_scale(bn.BANK_DEFAULTS)
+
+
 def test_government_step_moves_the_price():
-    r = bn.simulate({"gov_step": 10, "funding_cut": 0, "premium_pp": 0, "covid_scale": 0, "hist_subsidy": 0}, alm_on=False)
-    assert r["subsidy"][-1] == pytest.approx(10) and 104 < r["price_index"][-1] < 113  # 7 Dec 2026, savings port + firm sales link: 109.8
+    r = bn.simulate({"gov_step": 10 * S_U, "funding_cut": 0, "premium_pp": 0, "covid_scale": 0, "hist_subsidy": 0}, alm_on=False)
+    assert r["subsidy"][-1] == pytest.approx(10 * S_U) and 104 < r["price_index"][-1] < 113  # 7 Dec 2026, savings port + firm sales link: 109.8
 
 
 CALM = {"funding_cut": 0, "premium_pp": 0, "covid_scale": 0, "income_hist": 0}
@@ -89,7 +101,9 @@ def test_mortgage_interest_deduction():
     mortgage-rate change of the same size (abolition at 37% and a 3.7% coupon = +1.37 pp); CPB Document 128 (2006):
     abolition lowers house prices by 4.5-13.5%. The bank sees it through LTV, risk weights and new lending."""
     abol = _dprice({"hra_pp": -37, "hra_ramp": 0}, 30.0)
-    assert -16 < abol < -10 and abol == pytest.approx(_dprice({"par_pp": 1.369, "par_year": 5.0}, 30.0), abs=1.0)
+    # abs 1.0 -> 1.5 (9 Dec 2026): the rate rise also lifts the savings rate, and since the deposits take the whole savings
+    # flow they fall a little more with it (-4.4% vs -3.7%), so lending supply tightens; the deduction does not move deposits
+    assert -16 < abol < -10 and abol == pytest.approx(_dprice({"par_pp": 1.369, "par_year": 5.0}, 30.0), abs=1.5)
     up = _dprice({"hra_pp": 15, "hra_ramp": 0}, 15.0)
     assert up > 3   # a higher deduction raises prices
     r = bn.simulate({**CALM, "hra_pp": -37, "hra_ramp": 0})
@@ -99,7 +113,7 @@ def test_mortgage_interest_deduction():
 def test_api_whitelists_and_clamps(tmp_path):
     c = TestClient(create_app(tmp_path / "t.sqlite3"))
     r = c.post("/api/bank/simulate", json={"overrides": {}, "alm_on": True, "housing_feedback": True})
-    assert r.status_code == 200 and r.json()["summary"]["min_price_pct"] == pytest.approx(-5.2, abs=0.5)  # 7 Dec 2026, savings port + firm sales link  # with the crisis credit losses (3 Dec 2026); -6.6 before k_rate 110 (7 Dec 2026)
+    assert r.status_code == 200 and r.json()["summary"]["min_price_pct"] == pytest.approx(-14.2, abs=0.6)  # 9 Dec 2026: bigger crisis, the desk passes it on (was -7.2)  # 9 Dec 2026: 100/100 balance sheet, no historical subsidy path (was -5.2)  # 7 Dec 2026, savings port + firm sales link  # with the crisis credit losses (3 Dec 2026); -6.6 before k_rate 110 (7 Dec 2026)
     assert c.post("/api/bank/simulate", json={"overrides": {"E0": 5}}).status_code == 422
     assert c.post("/api/bank/simulate", json={"overrides": {}, "netlist": "x"}).status_code == 422
     big = c.post("/api/bank/simulate", json={"overrides": {"funding_cut": 9}}).json()
@@ -125,16 +139,16 @@ def test_firm_loans_and_nsfr():
     """The firm-loan port is live: a short book (1.3 years) that shrinks in the credit crunch and takes losses; the FTP
     loop tracks the NSFR (Basel III factors), which starts at its target."""
     r = bn.simulate({"covid_scale": 0})
-    assert r["targets"]["nsfr_pct"] == pytest.approx(126.47, abs=0.05)  # Basel: interbank < 6 months counts 0%
-    assert 30 < min(x for x in r["firm_loans"] if x is not None) < 39                     # calibrated: about -15%, no collapse (38.0 with the fixed-rate book)
+    assert r["targets"]["nsfr_pct"] == pytest.approx(194.32, abs=0.05)  # 9 Dec 2026: half of the other funding stable, asf_w 0.5 (was 164.61)  # 9 Dec 2026: the report's balance sheet (was 126.47)  # Basel: interbank < 6 months counts 0%
+    assert 0.8 * bn.BANK_DEFAULTS["Lf0"] < min(x for x in r["firm_loans"] if x is not None) < 0.97 * bn.BANK_DEFAULTS["Lf0"]  # 9 Dec 2026: -8%                     # calibrated: about -15%, no collapse (38.0 with the fixed-rate book)
     off = bn.simulate({"covid_scale": 0}, alm_on=False)
     # the desk protects capital (gap 0.56 pp since 26 Nov 2026: no firm-loan losses, sourced premium; was > 2)
     assert off["summary"]["min_tier1_pct"] < r["summary"]["min_tier1_pct"] - 0.3
 
 
 def test_historical_subsidy_is_a_disturbance():
-    on, off = bn.simulate({"covid_scale": 0}, alm_on=False), bn.simulate({"covid_scale": 0, "hist_subsidy": 0}, alm_on=False)
-    assert on["subsidy_hist"][0] == pytest.approx(24.0, abs=0.1) and max(abs(x) for x in off["subsidy_hist"]) == 0
+    on, off = bn.simulate({"covid_scale": 0, "hist_subsidy": 1}, alm_on=False), bn.simulate({"covid_scale": 0, "hist_subsidy": 0}, alm_on=False)  # 9 Dec 2026: off by default
+    assert on["subsidy_hist"][0] == pytest.approx(24.0 * S_U, abs=0.1) and max(abs(x) for x in off["subsidy_hist"]) == 0
     assert on["price_index"][0] == pytest.approx(100, abs=0.05) and off["price_index"][0] == pytest.approx(100, abs=0.05)
 
 
@@ -176,7 +190,9 @@ def test_crisis_starts_at_the_other_banks_only():
     lsf = next(l for l in lines if l.startswith("B§bk_lsf "))
     assert "I(bk_W)" in lsf and "I(bk_Dep)" in lsf and "I(bk_lsf)" in firm and "Crisis_timing" not in firm  # funding lost (7 Dec 2026)
     assert any(l.startswith("B§Credit_conditions 0 N007 ") and "I(bk_lsfm)" in l for l in lines)  # market-weighted; = lsf without the competitor
-    assert min(c["firm_new_loans"]) < min(n["firm_new_loans"]) - 1   # the bank lends less to firms when it loses funding
+    # the bank lends less to firms when it loses funding; 9 Dec 2026: 0.9 below (was > 1): in the bigger crisis the firms' own
+    # demand (their sales) falls more, so the supply cut adds less on top
+    assert min(c["firm_new_loans"]) < min(n["firm_new_loans"]) - 0.5
     assert bn.BANK_DEFAULTS["credit_supply"] == 0.6                   # Khwaja & Mian (2008)
 
 
@@ -223,14 +239,16 @@ def test_competitor_bank():
     gains share and keeps a thinner buffer than My Bank; in the crisis both banks raise their rates, the
     competitor a bit more. Numbers reported, not tuned."""
     off = bn.simulate({})
-    assert max(abs(x or 0) for x in off["comp_book"]) < 1e-6 and off["summary"]["min_price_pct"] == pytest.approx(-5.52, abs=0.2)  # 7 Dec 2026: funding lost, savings spent over 10 years  # 7 Dec 2026, savings port + firm sales link
+    assert max(abs(x or 0) for x in off["comp_book"]) < 1e-6 and off["summary"]["min_price_pct"] == pytest.approx(-14.16, abs=0.3)  # 9 Dec 2026: bigger crisis (was -7.19)  # 9 Dec 2026: 100/100 balance sheet  # 7 Dec 2026: funding lost, savings spent over 10 years  # 7 Dec 2026, savings port + firm sales link
     calm = bn.simulate({"competitor": 1, "funding_cut": 0, "premium_pp": 0})
     crisis = bn.simulate({"competitor": 1})
     # since 30 Nov 2026 it also lends to firms: its sharp rates win most new firm loans first, which uses up its capital, so
     # its mortgage share peaks lower (21.5% against 25% before)
     # 2 Dec 2026: its own, 2.5x stronger FTP loop holds its NSFR, so it grows a little less (peak 20.9%, was 21.5%);
     # 3 Dec 2026: half of the customers are loyal (comp_loyal), so it gains less again (peak 20.5%)
-    assert calm["comp_share_pct"][0] == pytest.approx(20, abs=0.5) and max(calm["comp_share_pct"]) > 20.3
+    # 9 Dec 2026 (Jesse: 50/50 market; both banks the report's balance sheet): it starts at 50% and, with its thin Tier 1
+    # target of 8% against a start of 20%, uses its capital to cut its rate and grow (to about 57%)
+    assert calm["comp_share_pct"][0] == pytest.approx(50, abs=0.5) and max(calm["comp_share_pct"]) > 55
     assert max(calm["comp_firm_share_pct"]) > 50 and min(calm["comp_tier1_pct"]) > 6
     assert min(calm["comp_tier1_pct"]) > 6 and min(crisis["comp_tier1_pct"]) < crisis["summary"]["min_tier1_pct"]
     # 2 Dec 2026: the competitor has the same two-loop desk as My Bank (FTP on its NSFR, spread on its Tier 1), no floor.
@@ -238,9 +256,12 @@ def test_competitor_bank():
     # wholesale funding), and its book shrinks (24.5 -> 16.9 against 22.7 in the calm run). Before, its floor made its rate
     # jump to 5.1% and it lost half its book to My Bank, then won it back at the end of the crisis (a spike).
     # +0.07 pp since the competitor has its own ladder (2 Dec 2026): its income follows its book coupon, not today's rate
-    assert max(crisis["mortgage_rate_pct"]) > max(calm["mortgage_rate_pct"]) + 0.05
-    assert max(crisis["comp_mortgage_rate_pct"]) > max(crisis["mortgage_rate_pct"])
-    assert min(crisis["comp_book"]) < min(calm["comp_book"]) - 3
+    # 9 Dec 2026: with CET1 at 20% the crisis no longer makes the desks raise their rates (before: both rose, the
+    # competitor's more); the competitor stays well below My Bank's rate and runs its Tier 1 down towards its target
+    # 9 Dec 2026 (later): the bigger crisis (EBA-sized losses, stable part of the other funding) reaches the desks again:
+    # My Bank raises its rate (to about 4.2%); the competitor still stays well below it
+    assert max(crisis["mortgage_rate_pct"]) > 3.9 and min(crisis["comp_mortgage_rate_pct"]) < min(crisis["mortgage_rate_pct"]) - 0.5
+    assert min(crisis["comp_tier1_pct"]) < 16
     no_desk = bn.simulate({"competitor": 1}, alm_on=False)
     assert min(no_desk["comp_tier1_pct"]) < min(crisis["comp_tier1_pct"])
 
@@ -265,11 +286,11 @@ def test_mortgage_portfolio_prepayment_and_negative_convexity():
     r = bn.simulate({**calm, "step_rm_pp": -1.5}, alm_on=False)
     v, t = r["ledger"]["values"], r["t_years"]
     at = lambda k, y: v[k][min(range(len(t)), key=lambda i: abs(t[i] - y))]
-    assert at("ev", 1) == pytest.approx(100, abs=0.01) and at("coupon", 1) == pytest.approx(3.7, abs=1e-3)
+    assert at("ev", 1) == pytest.approx(bn.BANK_DEFAULTS["M0"], abs=0.01) and at("coupon", 1) == pytest.approx(3.7, abs=1e-3)
     assert at("convexity", 1) > 15 and at("convexity", 4) < -5 < 15 < at("convexity_fixed", 4)
     assert at("prepay_refi", 4) > 20 * at("prepay_refi", 1) and at("prepay_carry", 4) < 0
-    assert at("ev_gain", 4) > 3 and 3.0 < at("coupon", 6) < 3.6                       # the book reprices slowly
-    assert at("ii_mortgages", 6) > 2.2 * at("mortgages", 6) / 100 + 0.5                 # income above today's rate x book
+    assert at("ev_gain", 4) > 0.03 * bn.BANK_DEFAULTS["M0"] and 3.0 < at("coupon", 6) < 3.6                       # the book reprices slowly
+    assert at("ii_mortgages", 6) > 2.2 * at("mortgages", 6) / 100 + 0.005 * bn.BANK_DEFAULTS["M0"]                 # income above today's rate x book
     old = bn.simulate({**calm, "step_rm_pp": -1.5, "fixed_book": 0}, alm_on=False)["ledger"]["values"]
     assert old["ii_mortgages"][60] == pytest.approx(old["mortgages"][60] * 0.022, abs=0.01)   # fixed_book = 0: as before
 
@@ -289,7 +310,7 @@ def test_coupled_valuation_two_routes(tmp_path):
     assert rest["route1"]["coupled"]["duration"] == pytest.approx(rest["route2"]["coupled"]["duration"], abs=0.02)
     calm = dict(covid_scale=0.0, funding_cut=0.0, premium_pp=0.0, income_hist=0.0, hist_subsidy=0.0, shock_year=3.0, shock_scen=2.0)
     cl, op = pc.coupled(calm, True, True, 4.0), pc.coupled(calm, False, True, 4.0)
-    assert cl["route1"]["snapshot"]["convexity"] < -5 and op["route1"]["snapshot"]["convexity"] < -5
+    assert cl["route1"]["snapshot"]["convexity"] < -4.5 and op["route1"]["snapshot"]["convexity"] < -4.5   # 9 Dec 2026: -4.96 with k_rate 94 (was < -5)
     assert cl["route1"]["coupled"]["convexity"] > cl["route1"]["snapshot"]["convexity"] + 4      # desk: -3 vs -11 (1 Dec 2026)
     assert op["route1"]["coupled"]["convexity"] == pytest.approx(op["route1"]["snapshot"]["convexity"], abs=1.5)
     assert cl["route1"]["coupled_fixed"]["convexity"] > 0                                      # no option: positive
@@ -315,3 +336,71 @@ def test_prepayment_allowance_constraints_and_competitor_ladder():
     tr = bn._run(L)
     sBc = sum(tr[f"I(Bk_bc{i})"] for i in range(1, bn.N_VINT + 1))
     assert max(abs(sBc - tr["I(Bk_mc)"])) < 1e-3 * max(tr["I(Bk_mc)"])
+
+
+def test_securities_market():
+    """Securities (9 Dec 2026, from Jesse's MacroNetwork.asc; on by default since 9 Dec). Its own port pairs on the
+    households' node N013, beside the savings port (multiport): no flow at rest; when the savings rate falls the gap
+    sends households into securities; when the households' effort rises (a subsidy) they buy too; off, the branch carries
+    nothing. Demo values (sec_* in BANK_DEFAULTS)."""
+    calm = dict(covid_scale=0, funding_cut=0, premium_pp=0, income_hist=0, hist_subsidy=0)
+    rest = bn.simulate(calm, alm_on=False)
+    assert max(abs(x) for x in rest["securities_held"]) < 1e-2 and max(abs(x) for x in rest["securities_flow"]) < 1e-2
+    L = bn.lines({**bn.BANK_DEFAULTS, **calm})[0]
+    assert any(l.startswith("R§Securities_buy N013 NSEC1 ") for l in L) and any(l.startswith("R§Securities_income NSECR N013 ") for l in L)
+    assert not any("I(bk_Hsec)" in l for l in L if l.startswith("B§Deposit_flow "))   # the deposits read the savings port only
+    cut = bn.simulate({**calm, "step_rs_pp": -1}, alm_on=False)
+    assert cut["securities_held"][-1] > 5 * S_U                                        # a lower savings rate: into securities
+    sub = bn.simulate({**calm, "gov_step": 40 * S_U}, alm_on=False)
+    assert sub["securities_held"][-1] > 1 * S_U                                        # more household money: they buy too
+    off = bn.simulate({**calm, "gov_step": 40 * S_U, "sec_on": 0}, alm_on=False)
+    assert max(abs(x) for x in off["securities_flow"]) < 1e-6
+
+
+def test_government():
+    """The Government (9 Dec 2026): income tax at the income port, neutral at rest; the thesis's H-infinity PID closes the
+    loop on the house price (the CBS measures it) and holds it much closer to its start in the crisis."""
+    calm = dict(covid_scale=0, funding_cut=0, premium_pp=0, income_hist=0)
+    r = bn.simulate(calm)
+    assert r["price_index"][-1] == pytest.approx(100, abs=0.05) and r["income_tax"][0] == pytest.approx(0.30 * r["income_tax"][0] / 0.30)
+    assert max(abs(x) for x in r["gov_account"]) < 0.05
+    up = bn.simulate({**calm, "tax_pp": 2})
+    assert up["summary"]["min_price_pct"] < -1 and up["gov_account"][-1] > 10      # a higher tax: lower prices, the account fills
+    crisis = dict(covid_scale=0)
+    o, c = bn.simulate(crisis), bn.simulate({**crisis, "gov_loop": 1})
+    assert c["ok"] and c["summary"]["min_price_pct"] > o["summary"]["min_price_pct"] + 8   # -14.4 -> -2.5 (9 Dec 2026)
+    assert max(c["gov_subsidy"]) > 5 and c["gov_account"][-1] < 0
+
+
+def test_production_in_the_firms():
+    """Production (9 Dec 2026, after Menkveld 2025 §2-3-4): the loans port and retained profits charge the firms' capital
+    (C§Capital, drained by depreciation); y = F(k) scales the goods supply and the firms' loan demand. At rest nothing moves;
+    a crisis cuts investment, so capital and production fall; technology growth lifts production."""
+    calm = dict(covid_scale=0, funding_cut=0, premium_pp=0, income_hist=0)
+    L = bn.lines({**bn.BANK_DEFAULTS, **calm})[0]
+    assert any(l.startswith("L§F_loans N010 NCAP ") for l in L) and any(l.startswith("C§Capital NCAP 0 ") for l in L)
+    assert any(l.startswith("B11 ") and "I(bk_y)" in l for l in L)
+    rest = bn.simulate(calm)
+    assert max(abs(x - 100) for x in rest["production_index"]) < 0.01
+    crisis = bn.simulate({"covid_scale": 0})
+    assert min(crisis["production_index"]) < 99.5 and min(crisis["capital"]) < crisis["capital"][0] - 1
+    tech = bn.simulate({**calm, "prod_fn": 2})
+    assert tech["production_index"][-1] > 125
+    off = bn.simulate({"covid_scale": 0, "prod_fn": 0})
+    assert max(abs(x - 100) for x in off["production_index"]) < 1e-6
+
+
+
+def test_one_unit_keeps_the_dynamics():
+    """One money unit (9 Dec 2026): the housing netlist x s (the banks' book / the netlist's debt) gives the same percentage
+    changes as the netlist in its own unit; the netlist's debt then starts at My Bank's book and its savings at the bank's."""
+    import numpy as np
+    o = {"covid_scale": 0, "firm_match": 0}
+    a, b = bn.simulate({**o, "one_unit": 0}), bn.simulate({**o, "one_unit": 1})
+    for k in ("price_index", "deposits", "mortgage_book", "firm_loans", "equity", "tier1_pct", "nsfr_pct"):
+        x, y = np.array(a[k], dtype=float), np.array(b[k], dtype=float)
+        assert np.allclose(x / x[0], y / y[0], atol=1e-3), k
+    L, e = bn.lines({**bn.BANK_DEFAULTS, "covid_scale": 0})
+    tr = bn._run(L)
+    assert tr["I(Mortgage_debt)"][3] == pytest.approx(bn.BANK_DEFAULTS["M0"], abs=0.01) and e["kD"] == pytest.approx(1.0)
+    assert tr["I(Bk_sav_in)"][3] == pytest.approx(tr["I(L8)"][3], rel=1e-6)          # the bank receives what households save

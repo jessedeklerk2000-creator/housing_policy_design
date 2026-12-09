@@ -6,8 +6,9 @@ const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, dev
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 90000 }); await page.waitForTimeout(1500);
 await page.getByRole('button', { name: 'Open scenario panel' }).click(); await page.waitForTimeout(600);
 const panel = page.locator('.bank-scen');
+await page.locator('.scen-compact .scen-row', { hasText: 'Shocks' }).getByRole('button', { name: 'On' }).click(); await page.waitForTimeout(600);  // shocks start off (9 Dec 2026)
 await panel.screenshot({ path: `${out}/scen_hist.png` });
-await page.getByRole('combobox', { name: 'Type' }).selectOption('steps'); await page.waitForTimeout(600);
+await page.getByRole('combobox', { name: 'Subsidy' }).selectOption('step'); await page.waitForTimeout(600);
 await panel.screenshot({ path: `${out}/scen_steps.png` });
 await page.locator('.scen-compact .segmented button', { hasText: 'Off' }).first().click(); await page.waitForTimeout(600);
 await panel.screenshot({ path: `${out}/scen_off.png` });

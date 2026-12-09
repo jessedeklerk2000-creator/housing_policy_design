@@ -4,6 +4,7 @@ const out = process.argv[2] ?? 'e2e/shots';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1500, height: 1300 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 90000 }); await page.waitForTimeout(1500);
+await page.getByRole('button', { name: 'Open panel' }).click(); await page.waitForTimeout(400);  // the labs are in the panel (9 Dec 2026)
 await page.getByRole('button', { name: 'Liquidity lab' }).click(); await page.waitForTimeout(800);
 const dlg = page.getByRole('dialog', { name: 'Liquidity lab' }); const stats = await dlg.locator('.liq-stats').innerText();
 await dlg.screenshot({ path: `${out}/liquidity_lab.png` });

@@ -5,6 +5,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1700, height: 1000 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 90000 }); await page.waitForTimeout(1500);
 const res = { rateLab: await page.getByRole('button', { name: 'Rate lab' }).count() };
+await page.getByRole('button', { name: 'Open panel' }).click(); await page.waitForTimeout(400);  // the labs are in the panel (9 Dec 2026)
 await page.getByRole('button', { name: 'SOT lab' }).click(); await page.waitForSelector('.rate-lab');
 for (const [i, n] of [[0, 'Parallel up'], [1, 'Parallel down'], [4, 'Short up']]) {
   await page.locator('.lab-presets button').nth(i).click(); await page.waitForTimeout(8000);

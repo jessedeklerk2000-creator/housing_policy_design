@@ -283,7 +283,9 @@ export function PartBreadboard({ part, K, filtered, close }: { part: Part; K: [n
   </svg>;
 }
 
-export function ControllerCircuit({ map, scenario, selection, pick, step }: { map: MapData; scenario: Scenario; selection: Selection; pick: (s: Selection) => void; step?: (k: GainKey, up: boolean) => void }) {
+// alm (9 Dec 2026): the Government of the ALM model: no rental path; the owner box is the scenario's subsidy step, which adds
+// to the controller's output in both modes (I§Gov_step on N031)
+export function ControllerCircuit({ map, scenario, selection, pick, step, alm }: { map: MapData; scenario: Scenario; selection: Selection; pick: (s: Selection) => void; step?: (k: GainKey, up: boolean) => void; alm?: boolean }) {
   const [part, setPart] = useState<Part | null>(null);
   if (part) return <PartBreadboard part={part} K={[scenario.kp, scenario.ki, scenario.kd]} filtered={scenario.derivative_filter} close={() => setPart(null)}/>;
   const stepper = (x: number, y: number, k: GainKey, s = 1) => step && <g className="gain-arrows">
@@ -333,11 +335,11 @@ export function ControllerCircuit({ map, scenario, selection, pick, step }: { ma
   return <svg className="circuit embedded" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label="Controller circuit">
     {path([[0, 240], [160, 240]], closed, 'e')}{path([[160, 240], [160, 100], [330, 100]], closed, 'p')}{path([[160, 240], [330, 240]], closed, 'i')}{path([[160, 240], [160, 380], [330, 380]], closed, 'd')}
     {path([[610, 100], [700, 100], [700, 216]], closed, 'po')}{path([[610, 240], [676, 240]], closed, 'io')}{path([[610, 380], [700, 380], [700, 264]], closed, 'do')}
-    {path([[724, 240], [930, 240]], closed, 'pid-out')}{path([[930, 140], [930, 240]], !closed, 'hist-out')}{path([[930, 240], [1100, 240]], true, 'u2')}{path([[1060, 400], [1100, 400]], true, 'u1')}
+    {path([[724, 240], [930, 240]], closed, 'pid-out')}{path([[930, 140], [930, 240]], alm || !closed, 'hist-out')}{path([[930, 240], [1100, 240]], true, 'u2')}{!alm && path([[1060, 400], [1100, 400]], true, 'u1')}
     <circle className={closed ? 'sum-mark' : 'sum-mark off'} cx={700} cy={240} r={24}/><circle cx={930} cy={240} r={7} className="junction"/>
     {box('B§PID_P', 330, 100, 280, 'P', `Kp ${num(scenario.kp)}`, closed)}{box('B§PID_I_Robust', 330, 240, 280, 'I', `Ki ${num(scenario.ki)}`, closed)}{box('B§PID_D', 330, 380, 280, 'D', `Kd ${num(scenario.kd)}${scenario.derivative_filter ? ', filtered' : ''}`, closed)}
     {stepper(568, 100, 'kp')}{stepper(568, 240, 'ki')}{stepper(568, 380, 'kd')}{zoom(336, 64, 'P')}{zoom(336, 204, 'I')}{zoom(336, 344, 'D')}
-    {box('I§Owner_occupied_subsidies', 800, 98, 260, 'Owner path', 'historical', !closed)}{box('I§Rental_subsidies1', 800, 400, 260, 'Rental path', 'historical', true)}
-    <text className="port-label" x={10} y={222}>error</text><text className="port-label" x={1090} y={222} textAnchor="end">u2</text><text className="port-label" x={1090} y={382} textAnchor="end">u1</text>
+    {alm ? box('I§Gov_step', 800, 98, 260, 'Subsidy step', 'scenario, added', true) : <>{box('I§Owner_occupied_subsidies', 800, 98, 260, 'Owner path', 'historical', !closed)}{box('I§Rental_subsidies1', 800, 400, 260, 'Rental path', 'historical', true)}</>}
+    <text className="port-label" x={10} y={222}>error</text><text className="port-label" x={1090} y={222} textAnchor="end">{alm ? 'subsidy' : 'u2'}</text>{!alm && <text className="port-label" x={1090} y={382} textAnchor="end">u1</text>}
   </svg>;
 }

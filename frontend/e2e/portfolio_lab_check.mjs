@@ -4,6 +4,7 @@ const out = process.argv[2] ?? 'e2e/shots';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1700, height: 1100 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
 await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 90000 }); await page.waitForTimeout(1500);
+await page.getByRole('button', { name: 'Open panel' }).click(); await page.waitForTimeout(400);  // the labs are in the panel (9 Dec 2026)
 await page.getByRole('button', { name: 'Portfolio lab' }).click(); await page.waitForSelector('.rate-lab'); await page.waitForTimeout(9000);
 const res = { cards: await page.locator('.lab-card').count(), story: await page.locator('.lab-story').first().innerText(), bars: await page.locator('.lab-card svg rect').count() };
 const cvx = Number((res.story.match(/convexity (−?[\d.]+)/) ?? [])[1]?.replace('−', '-'));

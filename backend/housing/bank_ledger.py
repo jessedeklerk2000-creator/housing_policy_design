@@ -118,7 +118,15 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     acc("imp_crisis", "Credit losses in the crisis", "27 bp × crisis intensity × (mortgages + loans to firms)", (b.get("loss_crisis", 0) if (b.get("funding_cut", 0) > 0 or b.get("premium_pp", 0) > 0) else 0.0) * shape * (M + Lf), ["mortgages", "firm_loans"], py,
         note="Bad-debt costs of a large Dutch bank: 48 bp of lending in 2009 against a long-term average of 21 bp (2009 annual results).")
     acc("impairments", "Impairments", "sum of the above", v["imp_mortgages"] + v["imp_crisis"], ["imp_mortgages", "imp_crisis"], py)
-    acc("net_profit", "Net profit", "net interest income − impairments", v["nii"] - v["impairments"], ["nii", "impairments"], py)
+    # 9 Dec 2026: other income, operating expenses and tax (a large Dutch bank, Interim Report 2026, p. 6)
+    REP = "A large Dutch bank, Interim Report 2026 (H1), p. 6"
+    acc("other_income", "Other income (fees, commissions, other results)", "held at the report's level", zero + b["other_income"], [], py, REP,
+        note="Net fee and commission income + other results, half-year × 2, as a share of total assets.")
+    acc("total_income", "Total income", "net interest income + other income", v["nii"] + v["other_income"], ["nii", "other_income"], py)
+    acc("opex", "Operating expenses", f"cost/income {100 * b['cost_income']:.1f}% × total income", b["cost_income"] * v["total_income"], ["total_income"], py, REP)
+    acc("pretax", "Profit before tax", "total income − operating expenses − impairments", v["total_income"] - v["opex"] - v["impairments"], ["total_income", "opex", "impairments"], py)
+    acc("tax", "Income tax", f"{100 * b['tax_rate']:.1f}% × profit before tax", b["tax_rate"] * v["pretax"], ["pretax"], py, REP + " (effective rate: tax ÷ profit before tax)")
+    acc("net_profit", "Net profit", "profit before tax − income tax", v["pretax"] - v["tax"], ["pretax", "tax"], py)
     acc("dividend", "Dividend", "payout in proportion to equity (equity at rest at the start)", e["pay0"] * E / b["E0"], ["equity"], py)
     acc("retained", "Retained profit", "net profit − dividend", v["net_profit"] - v["dividend"], ["net_profit", "dividend"], py)
 
@@ -136,9 +144,9 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     pct = "%"
     acc("rw_mortgages", "Risk weight of mortgages", "12% up to 55% of the home's value, 45% above, averaged over the loans", 100 * rw_m, unit=pct, source=DNB_RW,
         note=f"Book loan-to-value now {100 * ltv[0]:.0f}% at the start.")
-    acc("rwa", "Risk-weighted assets", "risk weight × mortgages + 100% × loans to firms", rwa, ["rw_mortgages", "mortgages", "firm_loans"], source=DNB_RW + "; " + BASEL_CRE)
-    acc("tier1", "Tier 1 capital ratio", "equity ÷ risk-weighted assets", 100 * E / rwa, ["equity", "rwa"], pct, "Basel minimum 6%")
-    acc("asf", "Available stable funding", "90% × savings + 90% × current accounts + 100% × equity + 0% × other banks",
+    acc("rwa", "Risk-weighted assets", f"risk weight × mortgages + {100 * b['rw_firm']:.0f}% × loans to firms", rwa, ["rw_mortgages", "mortgages", "firm_loans"], source=DNB_RW + "; " + BASEL_CRE)
+    acc("tier1", "Tier 1 capital ratio (CET1)", f"{100 * b['cet1_share']:.1f}% of equity (CET1 capital) ÷ risk-weighted assets", 100 * b["cet1_share"] * E / rwa, ["equity", "rwa"], pct, "Basel minimum 6%")
+    acc("asf", "Available stable funding", f"90% × savings + 90% × current accounts + 100% × equity + {100 * b['asf_w']:.0f}% × other funding (long-term part)",
         b["asf_dep"] * Dep + E + b["asf_w"] * W, ["savings", "current_accounts", "equity", "interbank"], source=BASEL_NSF + " 30.10, 30.12, 30.14")
     acc("rsf", "Required stable funding", "65% × mortgages + 50% × loans to firms + 0% × reserves", b["rsf_m"] * M + b["rsf_f"] * Lf, ["mortgages", "firm_loans"], source=BASEL_NSF + " 30.25, 30.29, 30.30")
     acc("nsfr", "Net stable funding ratio", "available ÷ required stable funding", 100 * v["asf"] / v["rsf"], ["asf", "rsf"], pct, "Basel minimum 100%")
@@ -180,6 +188,9 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     acc("cf_mortgages", "Mortgages: repaid − newly lent", "− d(mortgages)/dt: + when more is repaid than lent (the book shrinks), − when the book grows", -D["M"], ["mortgages"], py)
     acc("cf_firm_loans", "Firm loans: repaid − newly lent", "− d(loans to firms)/dt: + when more is repaid than lent, − when the book grows", -D["Lf"], ["firm_loans"], py)
     acc("cf_savings", "Savings deposits, net inflow", "+ d(savings deposits)/dt", D["Dep"], ["savings"], py)
+    # the savings port in full (9 Dec 2026): what households pay in, and what goes on to the Financial market
+    acc("savings_in", "Savings paid in by households", "the savings port current × its unit factor (each bank by its deposits)", np.interp(grid_years, sim, raw("I(Bk_sav_in)")) if "I(Bk_sav_in)" in tr else 0 * D["Dep"], ["savings"], py)
+    acc("savings_out", "Savings moved on to the Financial market", "deposits ÷ start deposits × the savings at the start (pensions, bonds)", np.interp(grid_years, sim, raw("I(Bk_sav_out)")) if "I(Bk_sav_out)" in tr else 0 * D["Dep"], ["savings"], py)
     acc("cf_interbank", "Deposits of other banks, net", "+ d(deposits of other banks)/dt", D["W"], ["interbank"], py)
     acc("cf_operating", "Cash flow from operating activities", "sum of the above",
         v["cf_profit"] + v["cf_mortgages"] + v["cf_firm_loans"] + v["cf_savings"] + v["cf_interbank"],
@@ -253,7 +264,7 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
         dict(id="income", label="Income statement", sections=[
             dict(label="Interest income", accounts=["ii_mortgages", "ii_firms", "ii_reserves", "interest_income"]),
             dict(label="Interest expense", accounts=["ie_savings", "ie_interbank", "ie_cb", "interest_expense"]),
-            dict(label="Result", accounts=["nii", "impairments", "net_profit", "dividend", "retained"])]),
+            dict(label="Result", accounts=["nii", "other_income", "total_income", "opex", "impairments", "pretax", "tax", "net_profit", "dividend", "retained"])]),
         # no equity statement since 26 Nov 2026 (Jesse): retained profit goes straight into equity on the balance sheet; the
         # cumulative accounts stay as the inputs of equity (open the equity line to see them)
         dict(id="cashflow", label="Cash flow statement", sections=[
@@ -293,6 +304,7 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     v: dict[str, np.ndarray] = {}
     defs: dict[str, dict] = {}
 
+    zero = 0 * Mc
     def acc(key, label, formula, value, inputs=(), unit="model units", source=NETLIST + ": competitor", note=""):
         defs[key] = dict(id=key, label=label, formula=formula, inputs=list(inputs), unit=unit, source=source, note=note, sign=1)
         if key in MIN:
@@ -336,12 +348,17 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     acc("nii", "Net interest income", "interest income − interest expense", v["interest_income"] - v["interest_expense"], ["interest_income", "interest_expense"], py)
     shape_c = T("I(Bk_shape)")
     acc("impairments", "Impairments", "underwater losses on mortgages + 27 bp × crisis intensity × its loans", b["loss_uw"] * uw * Mc + (b.get("loss_crisis", 0) if (b.get("funding_cut", 0) > 0 or b.get("premium_pp", 0) > 0) else 0.0) * shape_c * (Mc + Lfc), ["mortgages"], py)
-    acc("net_profit", "Net profit", "net interest income − impairments", v["nii"] - v["impairments"], ["nii", "impairments"], py)
+    acc("other_income", "Other income (fees, commissions, other results)", "as My Bank's", zero + b["other_income"] * (b.get("competitor", 0) > 0), [], py)
+    acc("total_income", "Total income", "net interest income + other income", v["nii"] + v["other_income"], ["nii", "other_income"], py)
+    acc("opex", "Operating expenses", f"cost/income {100 * b['cost_income']:.1f}% × total income", b["cost_income"] * v["total_income"], ["total_income"], py)
+    acc("pretax", "Profit before tax", "total income − operating expenses − impairments", v["total_income"] - v["opex"] - v["impairments"], ["total_income", "opex", "impairments"], py)
+    acc("tax", "Income tax", f"{100 * b['tax_rate']:.1f}% × profit before tax", b["tax_rate"] * v["pretax"], ["pretax"], py)
+    acc("net_profit", "Net profit", "profit before tax − income tax", v["pretax"] - v["tax"], ["pretax", "tax"], py)
     acc("dividend", "Dividend", "the same payout per unit of equity as My Bank (at rest: its own start profit)", e.get("payc", e["pay0"]) * E / b["E0"], ["equity"], py)
     acc("retained", "Retained profit", "net profit − dividend", v["net_profit"] - v["dividend"], ["net_profit", "dividend"], py)
-    acc("rwa", "Risk-weighted assets", "risk weight × mortgages + 100% × loans to firms", rw_m * Mc + b["rw_firm"] * Lfc, ["mortgages", "firm_loans"], source=DNB_RW)
-    acc("tier1", "Tier 1 capital ratio", "equity ÷ risk-weighted assets", 100 * E / np.maximum(v["rwa"], 1e-9), ["equity", "rwa"], pct, "target of its desk 8%")
-    acc("nsfr", "Net stable funding ratio", "(90% × savings + equity) ÷ (65% × mortgages + 50% × loans to firms)", 100 * (b["asf_dep"] * Dep + E + b["asf_w"] * W) / np.maximum(b["rsf_m"] * Mc + b["rsf_f"] * Lfc, 1e-9), ["savings", "equity", "mortgages", "firm_loans"], pct, BASEL_NSF)
+    acc("rwa", "Risk-weighted assets", f"risk weight × mortgages + {100 * b['rw_firm']:.0f}% × loans to firms", rw_m * Mc + b["rw_firm"] * Lfc, ["mortgages", "firm_loans"], source=DNB_RW)
+    acc("tier1", "Tier 1 capital ratio (CET1)", f"{100 * b['cet1_share']:.1f}% of equity (CET1 capital) ÷ risk-weighted assets", 100 * b["cet1_share"] * E / np.maximum(v["rwa"], 1e-9), ["equity", "rwa"], pct, "target of its desk")
+    acc("nsfr", "Net stable funding ratio", "(90% × savings + equity + 50% × other funding) ÷ (65% × mortgages + 50% × loans to firms)", 100 * (b["asf_dep"] * Dep + E + b["asf_w"] * W) / np.maximum(b["rsf_m"] * Mc + b["rsf_f"] * Lfc, 1e-9), ["savings", "equity", "mortgages", "firm_loans"], pct, BASEL_NSF)
     acc("ltd", "Loan-to-deposit ratio", "(mortgages + loans to firms) ÷ savings", 100 * (Mc + Lfc) / np.maximum(Dep, 1e-9), ["mortgages", "firm_loans", "savings"], pct, NETLIST)
     acc("leverage", "Leverage ratio", "equity ÷ total assets", 100 * E / np.maximum(v["assets"], 1e-9), ["equity", "assets"], pct, "Basel LEV20.7")
     acc("share", "Market share of mortgages", "its book ÷ the market's", 100 * T("I(Bk_sharec)"), ["mortgages"], pct)
@@ -361,6 +378,8 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
         acc("lent_gross", "Mortgages lent a year (gross)", "net book growth + prepayments + amortisation (book ÷ 60 years)", -v["cf_mortgages"] + v["prepay_total"] + Mc / b["T_amort"], ["mortgages", "prepay_total"], py)
     acc("cf_firm_loans", "Firm loans: repaid − newly lent", "− d(loans to firms)/dt: + when more is repaid than lent, − when the book grows", -D["Lf"], ["firm_loans"], py)
     acc("cf_savings", "Savings deposits, net inflow", "+ d(savings deposits)/dt", D["Dep"], ["savings"], py)
+    acc("savings_in", "Savings paid in by households", "the savings port current × its unit factor (by its deposits)", np.interp(grid_years, sim, raw("I(Bk_sav_inc)")) if "I(Bk_sav_inc)" in tr else 0 * D["Dep"], ["savings"], py)
+    acc("savings_out", "Savings moved on to the Financial market", "its deposits ÷ start × the savings at the start", np.interp(grid_years, sim, raw("I(Bk_sav_outc)")) if "I(Bk_sav_outc)" in tr else 0 * D["Dep"], ["savings"], py)
     acc("cf_interbank", "Deposits of other banks, net", "+ d(deposits of other banks)/dt", D["W"], ["interbank"], py)
     acc("cf_operating", "Cash flow from operating activities", "sum of the above", v["cf_profit"] + v["cf_mortgages"] + v["cf_firm_loans"] + v["cf_savings"] + v["cf_interbank"],
         ["cf_profit", "cf_mortgages", "cf_firm_loans", "cf_savings", "cf_interbank"], py)
@@ -383,7 +402,7 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
         dict(id="income", label="Income statement", sections=[
             dict(label="Interest income", accounts=["ii_mortgages", "ii_firms", "ii_reserves", "interest_income"]),
             dict(label="Interest expense", accounts=["ie_savings", "ie_interbank", "ie_cb", "interest_expense"]),
-            dict(label="Result", accounts=["nii", "impairments", "net_profit", "dividend", "retained"])]),
+            dict(label="Result", accounts=["nii", "other_income", "total_income", "opex", "impairments", "pretax", "tax", "net_profit", "dividend", "retained"])]),
         dict(id="ratios", label="Metrics", sections=[
             dict(label="Solvency", accounts=["rwa", "tier1", "leverage"]),
             dict(label="Liquidity", accounts=["nsfr", "ltd"]),

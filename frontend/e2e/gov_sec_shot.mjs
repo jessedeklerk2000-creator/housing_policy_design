@@ -1,0 +1,22 @@
+// The Government (tax, CBS, controller) and the securities market's two port pairs on the canvas (9 Dec 2026)
+import { chromium } from 'playwright-core';
+const out = process.argv[2] ?? '.';
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const page = await browser.newPage({ viewport: { width: 1800, height: 1100 } }); const errors = [], fail = []; page.on('pageerror', e => errors.push(String(e)));
+await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0'); await page.waitForSelector('.bus-diagram', { timeout: 90000 }); await page.waitForTimeout(2500);
+const sidePanel = await page.locator('aside.bank-side').count(); if (sidePanel) fail.push('the side panel opened by itself');
+const titles = async () => page.evaluate(() => [...document.querySelectorAll('.bus-wires title')].map(t => t.textContent ?? ''));
+const t0 = await titles();
+for (const w of ['Securities bought: click to plot', 'Securities return: click to plot', 'Income tax: click to plot']) if (!t0.includes(w)) fail.push('missing ' + w);
+const shot = async (name, sel) => { const el = page.locator(sel).first(); await el.screenshot({ path: `${out}/${name}.png` }); };
+await page.evaluate(() => { const g = [...document.querySelectorAll('.map-node')].find(n => n.textContent?.startsWith('Government')); g?.scrollIntoView({ block: 'center' }); });
+await page.screenshot({ path: `${out}/gov_closed.png` });
+await page.getByRole('button', { name: 'Expand Government' }).first().dispatchEvent('click'); await page.waitForTimeout(1200);
+await page.getByRole('button', { name: 'Expand Financial market' }).first().dispatchEvent('click'); await page.waitForTimeout(1000);
+await page.getByRole('button', { name: 'Expand Securities market' }).first().dispatchEvent('click'); await page.waitForTimeout(1200);
+const hasCtrl = await page.locator('svg[aria-label="Controller circuit"], .bus-breadboard svg').count(); if (!hasCtrl) fail.push('no controller breadboard');
+const secBB = await page.locator('svg[aria-label="Securities market breadboard"]').count(); if (!secBB) fail.push('no securities breadboard');
+await page.evaluate(() => { const g = [...document.querySelectorAll('.map-node')].find(n => n.textContent?.startsWith('Government')); g?.scrollIntoView({ block: 'center', inline: 'center' }); });
+await page.waitForTimeout(500); await page.screenshot({ path: `${out}/gov_open.png` });
+console.log(JSON.stringify({ fail, errors }));
+await browser.close();

@@ -147,3 +147,36 @@ export function CompOpsBoard({ v }: { v: Vals }) {
   </>, 'dMᶜ/dt = sᶜ·θ·V·ℓ·λᶜ − θ·Mᶜ − Mᶜ/T + (sᶜ·D − Mᶜ)/T_fix  ·  dLfᶜ/dt = sfᶜ·F₀·λᶜ·δ − Lfᶜ/T_firm  ·  τ·dDᶜ/dt = Dep₀·η·100·Δr₂ᶜ − (Dᶜ − Dᶜ₀)  ·  dEᶜ/dt = NIIᶜ − losses − payout',
     'Netlist B§Comp_flow, B§Comp_firm_flow, B§Comp_dep_flow, B§Comp_profit into B§bk_Mc, B§bk_Lfc, B§bk_Depc, B§bk_Ec (idt = capacitor, time in years).');
 }
+
+/** The securities market (9 Dec 2026, Jesse: 'in the multiport spirit: breadboard, flows, efforts'). Its seven netlist
+ *  elements on two port pairs at the households' node N013, beside the savings port:
+ *    securities bought: R§Securities_buy (the households' friction) -> port NSEC1 -> L§Securities -> C§Securities_held ->
+ *    B§Securities_incentive (the expected return as an effort) -> return;
+ *    securities return: B§Securities_return (yield x holdings) -> port NSECR -> R§Securities_income -> N013.
+ *  net(name): the element's line as simulated (tooltip). Values at the canvas cursor. */
+export function SecBoard({ v, net }: { v: Vals; net: (name: string) => string }) {
+  const tip = (name: string, body: React.ReactNode, k: string) => <g key={k}><title>{net(name) || name}</title>{body}</g>;
+  const ret = (pts: number[][], k: string) => <path key={k} className="bb-wire" style={{ opacity: 0.45 }} d={pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('')}/>;
+  const yA = 170, yB = 650, xc = 720;   // the two flow rails; the market's column
+  return frame(1300, 920, 'Securities market breadboard', <>
+    <text className="bk-row" x={30} y={60}>Securities bought: households → market</text>
+    {port(24, yA - 56, 'from Households (N013)', 'ta')}{W([[20, yA], [160, yA]], 'wa0')}
+    {tip('R§Securities_buy', el(160, yA, 320, yA, 'res', 'R§Securities_buy', '15 (as R18)', 'ra'), 'tra')}
+    {W([[320, yA], [440, yA]], 'wa1')}{dot(380, yA, 'pa')}{port(330, yA + 84, `port NSEC1 · e ${n(v.eBuy)}`, 'pal')}
+    {tip('L§Securities', el(440, yA, 600, yA, 'ind', 'L§Securities', `1.9 · f ${n(v.iBuy)}/yr`, 'la'), 'tla')}
+    {W([[600, yA], [xc, yA], [xc, yA + 40]], 'wa2')}
+    {tip('C§Securities_held', el(xc, yA + 40, xc, yA + 170, 'cap', 'C§Securities_held', `holdings ${n(v.H)}`, 'ca'), 'tca')}
+    {W([[xc, yA + 170], [xc, yA + 200]], 'wa3')}
+    {tip('B§Securities_incentive', el(xc, yA + 200, xc, yA + 320, 'bv', 'B§Securities_incentive', `gap ${n(v.gap)} pp`, 'ba'), 'tba')}
+    {ret([[xc, yA + 320], [xc, yA + 340], [60, yA + 340], [60, yA + 24], [20, yA + 24]], 'ra0')}{port(70, yA + 50, 'return', 'tar')}
+    <text className="bk-row" x={30} y={yB - 100}>Securities return: market → households</text>
+    {port(24, yB - 56, 'to Households (N013)', 'tb')}{W([[20, yB], [160, yB]], 'wb0')}
+    {tip('R§Securities_income', el(320, yB, 160, yB, 'res', 'R§Securities_income', '3 (as R2)', 'rb'), 'trb')}
+    {W([[320, yB], [xc, yB], [xc, yB + 30]], 'wb1')}{dot(380, yB, 'pb')}{port(330, yB + 84, `port NSECR · e ${n(v.eRet)} · f ${n(v.iRet, 3)}/yr`, 'pbl')}
+    {tip('B§Securities_return', el(xc, yB + 150, xc, yB + 30, 'bi', 'B§Securities_return', `${n(100 * (v.yld ?? 0), 1)}% × holdings`, 'bb'), 'tbb')}
+    {ret([[xc, yB + 150], [xc, yB + 180], [60, yB + 180], [60, yB + 24], [20, yB + 24]], 'rb0')}{port(70, yB + 50, 'return', 'tbr')}
+    {port(1000, 150, 'Price index (start 100)', 'pi0')}{port(1000, 182, `${n(v.P, 1)}`, 'pi1')}
+    {port(1000, 250, 'Capacitor voltage', 'pv0')}{port(1000, 282, `${n(v.vC)}`, 'pv1')}
+    {port(1000, 350, 'Buys while the households\'', 'pi3')}{port(1000, 378, 'effort is above the', 'pi4')}{port(1000, 406, 'incentive; sells below.', 'pi5')}
+  </>, 'f = (e_households − e_incentive − v_C) / R, smoothed by L', 'Demo values (Claude\'s choice): R, L as the savings port; C = 2 years / R; yield 4%; 14 per pp of return gap.');
+}
