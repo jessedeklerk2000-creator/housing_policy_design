@@ -210,3 +210,29 @@ def test_financial_crisis_alone_drops_the_price_about_21_percent():
                  income_path="stable", income_growth_pct=0, subsidy_scale=0, rental_subsidy=False, feedback=False)
     p = np.array(run(s)["series"]["price"])
     assert 20 < 100 * (90.64 - p.min()) / 90.64 < 23
+
+
+def test_policy_change_from_a_year():
+    """Policy test (10 Dec 2026): +20% owner subsidy from 2005 leaves the path before 2005 alone and raises the price
+    after it; +20% rental subsidy gives 4.8 until 2023, then 0."""
+    import numpy as np
+    from housing.scenario import Scenario, run
+    calm = dict(bank=False, crisis_scale=0, covid_scale=0, income_path="stable", income_growth_pct=2, income_scale=80 / 259.056)
+    base, own, rent = (run(Scenario(**calm, **p)) for p in ({}, {"owner_change_pct": 20}, {"rental_change_pct": 20}))
+    y = np.array(base["year"]); before, after = np.argmin(abs(y - 2004)), np.argmin(abs(y - 2015))
+    u0, u1 = np.array(base["series"]["owner_subsidy"]), np.array(own["series"]["owner_subsidy"])
+    assert abs(u1[before] - u0[before]) < 1e-6 and abs(u1[after] / u0[after] - 1.2) < 1e-3
+    assert own["series"]["price"][after] > base["series"]["price"][after] * 1.03
+    r = np.array(rent["series"]["rental_subsidy"])
+    assert abs(r[after] - 4.8) < 1e-6 and abs(r[np.argmin(abs(y - 2025))]) < 1e-6 and abs(r[before] - 4) < 1e-6
+
+
+def test_flat_baseline_is_flat():
+    """Policy-test baseline (10 Dec 2026): constant income, rates and subsidies (rental 4 also after 2023), no shocks:
+    the price and rent stay at their start value for the whole run."""
+    from housing.scenario import Scenario, run
+    flat = dict(bank=False, crisis_scale=0, covid_scale=0, income_path="stable", income_growth_pct=0, interest_path="flat",
+                subsidy_path="step", subsidy_base=23, subsidy_step=0, rental_flat=True)
+    r = run(Scenario(**flat))
+    for k in ("price", "rent", "rental_subsidy"):
+        v = np.array(r["series"][k]); assert np.ptp(v) < 1e-3 * abs(v).max(), k

@@ -13,7 +13,7 @@ import { CPB_PEAKS, FLAT, GROWTH, NO_SUBSIDY, ONE_STEP, PHASE, QUIET, SHOCKS_CBS
 export type Snap = { n: number; playing: boolean; finance: boolean; agents: string[]; system: boolean; cpb: boolean; controller: boolean; formulas: boolean; hl: string | null; pins: string[]; charts: string[]; plays: number; stepping: boolean; sel: string; stepInput: string; showZn: boolean };
 export type GState = { snap: Snap; s: Scenario; runs: number };
 /** One-off canvas commands from the guide (App → ModelMap). */
-export type GuideCmd = { n: number; fit?: boolean; focus?: string; view?: { system?: boolean; cpb?: boolean; finance?: boolean; formulas?: boolean; controller?: boolean; agents?: string[] }; stepInput?: string; dock?: boolean };
+export type GuideCmd = { n: number; fit?: boolean; focus?: string; view?: { system?: boolean; cpb?: boolean; finance?: boolean; formulas?: boolean; controller?: boolean; agents?: string[] }; stepInput?: string; dock?: boolean; left?: boolean };
 type Sub = {
   target?: string; text: string;
   side?: boolean;                               // bubble beside the target (left or right), not above or below
@@ -378,7 +378,7 @@ const src = (href: string, label: string) => <a href={href} target="_blank" rel=
 const AT = { model: GUIDE.findIndex(x => x.chapter === 'model'), tune: 5, control: GUIDE.findIndex(x => x.chapter === 'underwater'), robust: GUIDE.findIndex(x => x.title === 'What if the model is wrong?'), ladder: GUIDE.findIndex(x => x.chapter === 'ladder') };
 
 /** First visit: the two problems, then the offer of the guided tour. */
-export function Welcome({ start, close }: { start: (step: number) => void; close: () => void }) {
+export function Welcome({ start, close, test }: { start: (step: number) => void; close: () => void; test?: () => void }) {
   return <div className="backdrop"><section className="modal welcome problems" role="dialog" aria-modal="true" aria-label="Welcome">
     <p className="eyebrow">Housing Policy Lab</p>
     <h2>Two problems in the Dutch housing market, and how control engineering can tackle them</h2>
@@ -386,6 +386,7 @@ export function Welcome({ start, close }: { start: (step: number) => void; close
     <div className="tour-cta">
       <button className="primary big" onClick={() => start(0)}>Take the full guided tour</button>
       <p>About 5 minutes, {GUIDE.length} steps: the two problems, the model and the solutions. The tour shows you where to click.</p>
+      {test && <button className="secondary big" onClick={test}>Test a policy yourself</button>}
       <button className="link" onClick={close}>or explore on my own</button>
     </div>
     <div className="problem-cards">

@@ -78,6 +78,32 @@ def set_subsidy_pwl(lines: list[str], points: list[tuple[float, float]]) -> None
     lines[i] = "I§Owner_occupied_subsidies 0 N031 PWL(" + " ".join(f"{t:.6g} {v:.6g}" for t, v in points) + ")"
 
 
+EDGE_S = 0.06  # 0.01 year: the edge of a policy change
+
+
+def change_pwl_from(lines: list[str], prefix: str, t0: float, factor: float) -> None:
+    """Multiply a PWL source by factor from circuit time t0 on (one edge of EDGE_S), leaving the path before t0 alone."""
+    i = _index(lines, prefix)
+    match = re.search(r"PWL\(([^)]*)\)", lines[i])
+    v = [float(x) for x in match[1].split()]
+    pts = list(zip(v[0::2], v[1::2]))
+    at = lambda t: float(np.interp(t, [p[0] for p in pts], [p[1] for p in pts]))
+    t1 = t0 + EDGE_S
+    new = [p for p in pts if p[0] < t0] + [(t0, at(t0)), (t1, at(t1) * factor)] + [(t, y * factor) for t, y in pts if t > t1]
+    lines[i] = lines[i][:match.start(1)] + " ".join(f"{t:.6g} {y:.6g}" for t, y in new) + lines[i][match.end(1):]
+
+
+def change_rental_from(lines: list[str], t0: float, factor: float, end: float | None = 160.0) -> None:
+    """The rental subsidy (4 until circuit time end, then 0; end None: 4 for the whole run) times factor from t0 on."""
+    i = _index(lines, "I§Rental_subsidies1 0 N029 PULSE(4 0 160 ")
+    if end is not None and t0 >= end:
+        return
+    pts = f"0 4 {t0:.6g} 4 {t0 + EDGE_S:.6g} {4 * factor:.6g}"
+    if end is not None:
+        pts += f" {end:.6g} {4 * factor:.6g} {end + EDGE_S:.6g} 0"
+    lines[i] = f"I§Rental_subsidies1 0 N029 PWL({pts})"
+
+
 def set_tran(lines: list[str], tran: str) -> None:
     i = _index(lines, ".tran ")
     lines[i] = tran

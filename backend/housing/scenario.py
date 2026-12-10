@@ -106,6 +106,13 @@ class Scenario(BaseModel):
     covid_scale: float = Field(1.0, ge=0, le=2)
     covid_on_yr: float = Field(2.5, ge=0.1, le=5)     # Covid shock fully on (netlist 15 s = 2.5 yr)
     covid_fall_yr: float = Field(50 / 6, ge=0.1, le=10)  # and its fade-out (netlist 50 s = 8.3 yr)
+    # Policy test (scenario picker, 10 Dec 2026): from policy_change_yr on, the owner-occupied subsidy (open loop) and
+    # the rental subsidy are this many percent higher (negative: lower) than their path. 0 = no change.
+    owner_change_pct: float = Field(0.0, ge=-100, le=200)
+    rental_change_pct: float = Field(0.0, ge=-100, le=200)
+    policy_change_yr: float = Field(2005.0, ge=1997, le=2024)
+    # Flat baseline for the policy test: the rental subsidy stays at 4 for the whole run (no end in 2023).
+    rental_flat: bool = False
 
     @model_validator(mode="after")
     def _check_param_scale(self):
@@ -223,8 +230,13 @@ def build(s: Scenario, b4: Literal["linear", "nonlinear", "original"] = "linear"
         if s.subsidy_path != "historical":
             nl.set_subsidy_pwl(lines, subsidy_points(s))
         nl.scale_source(lines, "I§Owner_occupied_subsidies ", s.subsidy_scale)
+    t_change = round((s.policy_change_yr - YEAR_AT_RAW_ZERO) * SECONDS_PER_YEAR, 6)
+    if not s.feedback and s.owner_change_pct:
+        nl.change_pwl_from(lines, "I§Owner_occupied_subsidies ", t_change, 1 + s.owner_change_pct / 100)
     if not s.rental_subsidy:
         lines[nl._index(lines, "I§Rental_subsidies1 ")] = "I§Rental_subsidies1 0 N029 0"
+    elif s.rental_change_pct or s.rental_flat:
+        nl.change_rental_from(lines, t_change, 1 + s.rental_change_pct / 100, None if s.rental_flat else 160.0)
     nl.set_reference(lines, s.reference_base, s.target_growth_pct)
     nl.set_interest_blend(lines, s.interest_new_share)
     nl.scale_source(lines, "Interest_Rates ", s.interest_scale)
