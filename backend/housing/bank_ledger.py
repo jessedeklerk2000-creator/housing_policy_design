@@ -190,7 +190,7 @@ def ledger(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: np.nda
     acc("cf_savings", "Savings deposits, net inflow", "+ d(savings deposits)/dt", D["Dep"], ["savings"], py)
     # the savings port in full (9 Dec 2026): what households pay in, and what goes on to the Financial market
     acc("savings_in", "Savings paid in by households", "the savings port current × its unit factor (each bank by its deposits)", np.interp(grid_years, sim, raw("I(Bk_sav_in)")) if "I(Bk_sav_in)" in tr else 0 * D["Dep"], ["savings"], py)
-    acc("savings_out", "Savings moved on to the Financial market", "deposits ÷ start deposits × the savings at the start (pensions, bonds)", np.interp(grid_years, sim, raw("I(Bk_sav_out)")) if "I(Bk_sav_out)" in tr else 0 * D["Dep"], ["savings"], py)
+    acc("savings_out", "Savings into the securities market", "deposits ÷ start deposits × the savings at the start × (1 + 2% per pp the market return beats the savings rate)", np.interp(grid_years, sim, raw("I(Bk_sav_out)")) if "I(Bk_sav_out)" in tr else 0 * D["Dep"], ["savings"], py)
     acc("cf_interbank", "Deposits of other banks, net", "+ d(deposits of other banks)/dt", D["W"], ["interbank"], py)
     acc("cf_operating", "Cash flow from operating activities", "sum of the above",
         v["cf_profit"] + v["cf_mortgages"] + v["cf_firm_loans"] + v["cf_savings"] + v["cf_interbank"],
@@ -379,7 +379,7 @@ def ledger_comp(tr: dict, b: dict, e: dict, grid_years: np.ndarray, sim_years: n
     acc("cf_firm_loans", "Firm loans: repaid − newly lent", "− d(loans to firms)/dt: + when more is repaid than lent, − when the book grows", -D["Lf"], ["firm_loans"], py)
     acc("cf_savings", "Savings deposits, net inflow", "+ d(savings deposits)/dt", D["Dep"], ["savings"], py)
     acc("savings_in", "Savings paid in by households", "the savings port current × its unit factor (by its deposits)", np.interp(grid_years, sim, raw("I(Bk_sav_inc)")) if "I(Bk_sav_inc)" in tr else 0 * D["Dep"], ["savings"], py)
-    acc("savings_out", "Savings moved on to the Financial market", "its deposits ÷ start × the savings at the start", np.interp(grid_years, sim, raw("I(Bk_sav_outc)")) if "I(Bk_sav_outc)" in tr else 0 * D["Dep"], ["savings"], py)
+    acc("savings_out", "Savings into the securities market", "its deposits ÷ start × the savings at the start × the return-gap factor", np.interp(grid_years, sim, raw("I(Bk_sav_outc)")) if "I(Bk_sav_outc)" in tr else 0 * D["Dep"], ["savings"], py)
     acc("cf_interbank", "Deposits of other banks, net", "+ d(deposits of other banks)/dt", D["W"], ["interbank"], py)
     acc("cf_operating", "Cash flow from operating activities", "sum of the above", v["cf_profit"] + v["cf_mortgages"] + v["cf_firm_loans"] + v["cf_savings"] + v["cf_interbank"],
         ["cf_profit", "cf_mortgages", "cf_firm_loans", "cf_savings", "cf_interbank"], py)

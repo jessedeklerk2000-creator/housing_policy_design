@@ -269,6 +269,11 @@ BANK_DEFAULTS = dict(
     # base holdings, which the model does not have yet (open). The crisis reaches the market through the rates only;
     # the price index still shows sec_drop.
     sec_on=1.0, sec_per_pp=14.0, tau_sec=2.0, sec_yield=0.04, sec_crash=0.0,
+    # Savings into the securities market (10 Dec 2026, Jesse: households, not the bank, move savings to the market; it is
+    # the Securities bought pair, no line of its own): what leaves the deposits rises out_per_pp (2% per pp, Claude's
+    # choice, OPEN: 10% weakened the DNB rate channel to -12.1%, outside its band) when the market return beats the
+    # savings rate (sec_gap); the extra holdings earn sec_yield through B§Securities_return.
+    out_per_pp=0.02,
     # Mortgage interest deduction (hypotheekrenteaftrek, Jesse 7 Dec 2026: 'frame the subsidy step as the deduction going up
     # or down, and see what happens in the bank books'). hra_pp = change of the deduction rate (pp) from hra_year on, phased
     # in over hra_ramp years. The deduction lowers what households pay after tax: net rate = coupon x (1 - deduction rate),
@@ -628,6 +633,8 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("vat0s", "idt(I(VAT)*I(bk_w0))/max(idt(I(bk_w0)),1e-9)"),
         S("gov_acc", f"idt((I(Income_tax)-I(bk_tax0)+I(VAT)-I(bk_vat0s))*u(time-{T0 + 0.5!r})-I(bk_gov_sub))/{YR}"),          # the households' effort at rest (years 0-0.5)
         S("Hsec", f"(V(NSEC2)-V(NSEC3))*{sec_C(v)!r}/{YR}"),
+        # everything households put into the securities market (netlist units): the port branch + the savings out of the deposits
+        S("secbuy", f"I(Securities)+(I(bk_sav_out)+{g('competitor')}*I(bk_sav_outc))/{e['kD']!r}"),
         # the securities price index (100 at the start): buying pressure (the holdings) up, the shocks down
         S("Psec", f"100+{g('sec_on')}*({v['sec_impact'] / e['s_u']!r}*I(bk_Hsec)-{g('sec_drop')}*((V(N046)-V(N042))/{80 * e['s_u']!r}+{v['shock_gain'] * (v['funding_cut'] > 0)!r}*I(bk_shape)))"),                     # extra securities held (the capacitor's charge, in years of flow)
         # the deposits get the extra savings through the savings port (L8); the securities market has its own port on the
@@ -635,14 +642,17 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         # x kD (9 Dec 2026): the netlist's money in bank units, the same factor as the mortgage port
         # 9 Dec 2026 (Jesse: 'the money should come from somewhere'): the WHOLE savings port current goes into the deposits
         # (each bank by its start deposits, in bank units: x kD), and what leaves the deposits goes on to the Financial market
-        # (households' long-term saving: pensions, bonds) in proportion to the deposits, sized so that the start is at rest
+        # (households buy securities with it: the Securities bought pair) in proportion to the deposits, sized so that the start is at rest
         # (out = in at the start deposits). F: the deposits by this flow accounting; the rate gap moves the deposits around
         # it within a year (eta_dep, tau_dep). Replaces 'only the extra savings, spent over 10 years' (7 Dec 2026).
         S("sav_in", f"{v['Dep0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*{e['kD']!r}*I(L8)"),
-        S("sav_out", f"{v['Dep0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*{e['kD']!r}*I(bk_sav0)*I(bk_F)/{g('Dep0')}"),
+        S("sav_out", f"{v['Dep0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*{e['kD']!r}*I(bk_sav0)*I(bk_F)/{g('Dep0')}*max(1+{g('out_per_pp')}*I(bk_sec_gap),0)"),
         S("F", f"{g('Dep0')}+idt((I(bk_sav_in)-I(bk_sav_out))*u(time-{T0 + 0.5!r})-(I(bk_psav)-{g('pre_free')})*I(bk_D)*I(bk_Dep)/(I(bk_Dep)+I(bk_Depc)))/{YR}"),
         f"B§Deposit_flow 0 0 I=(I(bk_F)*(1+{g('eta_dep')}*(I(bk_rs)-{g('rs0')}-(I(bk_rmk)-{g('r_mkt')})-I(bk_dcs))*100)-I(bk_Dep))/{g('tau_dep')}",  # drawn: Inflow
         S("Dep", f"{g('Dep0')}+idt(I(Deposit_flow))/{YR}"),                 # drawn: Deposits (capacitor)
+        # securities bought out of the deposits above their start (both banks' customers, bank units): beyond the start flow
+        # kD x sav0; they earn the same return as the other holdings (B§Securities_return)
+        S("Hout", f"idt((I(bk_sav_out)+{g('competitor')}*I(bk_sav_outc)-{e['kD']!r}*I(bk_sav0))*u(time-{T0 + 0.5!r}))/{YR}"),
         # lending supply (26 Nov 2026): the bank lends credit_supply % less per 1% of funding lost (Khwaja & Mian 2008)
         # capped at 1 (7 Dec 2026): losing funding tightens credit (Khwaja & Mian); extra deposits do not loosen it (without
         # the cap a subsidy step ran away: more saving -> more deposits -> more lending -> higher prices -> ...)
@@ -676,7 +686,7 @@ def desk(b: dict, alm_on: bool, housing_feedback: bool) -> tuple[list[str], dict
         S("Lfc", f"{e['Lfc0']!r}+idt(I(Comp_firm_flow))/{YR}"),
         # the competitor's savings: start + what my savers move to it after its savings-rate step (one-year lag)
         S("sav_inc", f"{v['Depc0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*{e['kD']!r}*I(L8)"),
-        S("sav_outc", f"{v['Depc0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*{e['kD']!r}*I(bk_sav0)*I(bk_Fc)/{g('Depc0')}"),
+        S("sav_outc", f"{v['Depc0'] / (v['Dep0'] + v['competitor'] * v['Depc0'])!r}*{e['kD']!r}*I(bk_sav0)*I(bk_Fc)/{g('Depc0')}*max(1+{g('out_per_pp')}*I(bk_sec_gap),0)"),
         S("Fc", f"{g('competitor')}*{g('Depc0')}+idt((I(bk_sav_inc)-I(bk_sav_outc))*u(time-{T0 + 0.5!r})-{g('competitor')}*(I(bk_psav)-{g('pre_free')})*I(bk_D)*I(bk_Depc)/(I(bk_Dep)+I(bk_Depc)))/{YR}"),
         f"B§Comp_dep_flow 0 0 I={g('competitor')}*(I(bk_Fc)+{g('Dep0')}*{g('eta_dep')}*I(bk_dcs)*100-I(bk_Depc))/{g('tau_dep')}",
         S("Depc", f"{g('competitor')}*{g('Depc0')}+idt(I(Comp_dep_flow))/{YR}"),
@@ -807,7 +817,8 @@ def lines(b: dict, alm_on: bool = True, housing_feedback: bool = True) -> tuple[
             k = b["sec_per_pp"] * YR / sec_C(b) * s_u                        # volts per pp: held = C * k * gap / YR = sec_per_pp * gap (x s: one unit)
             out += [f"R§Securities_buy N013 NSEC1 {SEC_R!r}", "L§Securities NSEC1 NSEC2 1.9", f"C§Securities_held NSEC2 NSEC3 {sec_C(b)!r}",
                     f"B§Securities_incentive NSEC3 0 V=V(N013)+{b['sec_on']!r}*u(time-{T0 + 0.5!r})*(I(bk_vh0)-V(N013))-{k!r}*I(bk_sec_gap)",
-                    f"B§Securities_return 0 NSECR I={b['sec_on'] * b['sec_yield']!r}*I(bk_Hsec)", "R§Securities_income NSECR N013 3"]   # the return to the households (R as R2 on savings interest)
+                    # the return on all extra holdings: the port branch's and the savings moved out of the deposits (10 Dec 2026)
+                    f"B§Securities_return 0 NSECR I={b['sec_yield']!r}*({b['sec_on']!r}*I(bk_Hsec)+I(bk_Hout)/{e['kD']!r})", "R§Securities_income NSECR N013 3"]   # the return to the households (R as R2 on savings interest)
         elif l.startswith("L§F_loans "):
             # the firms' capital (see prod_fn): loans + retained profits charge C§Capital, R§Depreciation drains it (RC = 1/delta years)
             Ccap = 100.0
@@ -851,7 +862,7 @@ SIGNALS = {  # output name: (trace, scale)
     "comp_book": ("I(Bk_mc)", 1), "comp_firm_loans": ("I(Bk_lfc)", 1), "comp_firm_rate_pct": ("I(Bk_rfc)", 100), "comp_firm_share_pct": ("I(Bk_sf)", 100), "comp_deposits": ("I(Bk_depc)", 1), "comp_savings_rate_pct": ("I(Bk_rsc)", 100),
     "securities_held": ("I(Bk_hsec)", 1), "securities_flow": ("I(Securities)", 1), "securities_gap_pp": ("I(Bk_sec_gap)", 1), "securities_price": ("I(Bk_psec)", 1), "securities_return": ("I(Securities_return)", 1),
     "production_index": ("I(Bk_y)", 100), "capital": ("V(ncap)", 1), "retained_profits": ("I(Retained_profits)", 1),
-    "savings_in": ("I(Bk_sav_in)", 1), "savings_onward": ("I(Bk_sav_out)", 1),
+    "savings_in": ("I(Bk_sav_in)", 1), "savings_onward": ("I(Bk_sav_out)", 1), "securities_bought_total": ("I(Bk_secbuy)", 1),
     "income_tax": ("I(Income_tax)", 1), "vat": ("I(Vat)", 1), "gov_subsidy": ("I(Bk_gov_sub)", 1), "gov_account": ("I(Bk_gov_acc)", 1),
     "nii": ("I(Bk_nii)", 1), "interbank": ("I(Bk_ib_pos)", 1), "firm_rate_pct": ("I(Bk_rf)", 100), "comp_equity": ("I(Bk_ec)", 1), "comp_mortgage_rate_pct": ("I(Bk_rmc)", 100),
 }

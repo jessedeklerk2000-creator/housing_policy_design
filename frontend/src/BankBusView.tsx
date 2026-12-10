@@ -70,9 +70,8 @@ type Pick = { kind: 'flow' | 'ret' | 'bus' | 'd' | 'comp' | 'shock' | 'ibf' | 'i
 const gainName = (p: Record<string, number>) => Math.abs((p.gov_kp ?? 1.131) - 1.131) < 1e-6 && Math.abs((p.gov_ki ?? 0.666) - 0.666) < 1e-6 && Math.abs((p.gov_kd ?? 2.839) - 2.839) < 1e-6 ? 'H∞'
   : Math.abs((p.gov_kp ?? 0) - 8.18) < 1e-6 && Math.abs((p.gov_ki ?? 0) - 3.54) < 1e-6 && Math.abs((p.gov_kd ?? 0) - 4.72) < 1e-6 ? 'Ziegler–Nichols' : 'own';
 const EXTRA_FLOWS: Flow[] = [
-  { id: 'sec_buy', label: 'Securities bought', short: 'Securities bought', source: 'households', target: 'securities', signal: 'I(Securities)', unit: 'model units / year', kind: 'money', chain: ['R§Securities_buy', 'L§Securities'], port: { node: 'NSEC1', ret: '0' }, description: 'Households buy securities at their own node, beside their savings.' },
+  { id: 'sec_buy', label: 'Securities bought', short: 'Securities bought', source: 'households', target: 'securities', signal: 'I(Bk_secbuy)', unit: 'model units / year', kind: 'money', chain: ['R§Securities_buy', 'L§Securities'], port: { node: 'NSEC1', ret: '0' }, description: 'Households buy securities: with the savings they take out of their deposits, and more or less as the market return beats the savings rate.' },
   { id: 'sec_return', label: 'Securities return', short: 'Securities return', source: 'securities', target: 'households', signal: 'I(Securities_income)', unit: 'model units / year', kind: 'money', chain: ['B§Securities_return', 'R§Securities_income'], port: { node: 'NSECR', ret: '0' }, description: 'The return on the extra holdings, paid to the households.' },
-  { id: 'sav_onward', label: 'Savings moved on (pensions, bonds)', short: 'Savings moved on', source: 'bank', target: 'financial_market', signal: 'Ledger:savings_out', unit: 'model units / year', kind: 'money', chain: [], port: null, description: 'What leaves the deposits goes on to the Financial market.' },
   { id: 'vat', label: 'VAT', short: 'VAT', source: 'households', target: 'government', signal: 'I(Vat)', unit: 'model units / year', kind: 'money', chain: ['B§VAT'], port: { node: 'N037', ret: '0' }, description: 'Taken at the consumption port, between the households and the firms.' },
   { id: 'income_tax', label: 'Income tax', short: 'Income tax', source: 'households', target: 'government', signal: 'I(Income_tax)', unit: 'model units / year', kind: 'money', chain: ['B§Income_tax'], port: { node: 'N041', ret: '0' }, description: 'Taken at the income port, between the firms and the households.' }];
 // The banks' own side of a money flow (27 Nov 2026, Jesse: 'competitor raises the rate, people move their money there'):
@@ -931,13 +930,6 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
     } else {
       const [a1, a2] = route(hh.x + 30, H1 - 34, sm.x + sm.w * 0.3), [b1, b2] = route(hh.x + 80, H2, sm.x + sm.w * 0.65);
       pair(a1, a2, SECC, 'sec_buy', 'secb', 'households', false, !!o.sec); pair(b1, b2, SECC, 'sec_return', 'secr', 'households', true, !!o.sec); } }
-  // Savings moved on (9 Dec 2026, Jesse: 'the money should come from somewhere'): what leaves My Bank's deposits goes on to
-  // the Financial market (households' long-term saving: pensions, bonds). From the bank's bottom, under every block, into
-  // the Financial market from below.
-  if (raw('Ledger:savings_out') != null) { const fm = R.sec, yL = Math.max(R.firms.y + R.firms.h, hh.y + hh.h, B.y + B.h, R.comp.y + R.comp.h, R.gov.y + R.gov.h, fm.y + fm.h) + 34;
-    const x0 = B.x + 12, xf = fm.x + fm.w / 2, pts: number[][] = [[x0, B.y + B.h], [x0, yL], [xf, yL], [xf, fm.y + fm.h]], mp: P = [(x0 + xf) / 2, yL];
-    wires.push(arrow(pts, '#009e73', 'savon', 'savings moved on (pensions, bonds)', 0.5)); wires.push(hit(pts, 'savon', { kind: 'flow', id: 'sav_onward', at: mp }, 'Savings moved on to the Financial market: click to plot'));
-    over.push(meterAt(mp, 'f', raw('Ledger:savings_out'), '#009e73', 'savon-m', () => setPick({ kind: 'flow', id: 'sav_onward', at: mp }), 'b')); }
   // Borrowing capacity (7 Dec 2026, Jesse: 'make it very visible'): the households' income and the owner-occupier subsidy
   // set what they can borrow (netlist element B§Borrowing_capacity); My Bank's new mortgage lending reads it. A signal,
   // not money: dashed violet, from the households and the Government into My Bank, with its value at the cursor.
@@ -1207,7 +1199,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       // securities market (9 Dec 2026, Jesse's MacroNetwork): the branch beside the banks on the savings port
       if (b.id === 'deposit' && ctl?.p.sec_on) {
         rows.push({ head: 'Securities · households → securities market (its own port, beside the savings)', label: 'secmarket', unit: '', y: undefined });
-        rows.push({ label: 'Securities bought, a year (L§Securities)', unit: 'model units / year', y: series('I(Securities)') });
+        rows.push({ label: 'Securities bought, a year (the port branch L§Securities + the savings out of the deposits)', unit: 'model units / year', y: series('I(Bk_secbuy)') });
         rows.push({ label: 'Extra securities held (C§Securities_held)', unit: 'model units', y: series('I(Bk_hsec)') }); }
     } else if (pick.kind === 'bflow' || pick.kind === 'cflow') {
       const c = pick.kind === 'cflow', f = flowOf(pick.id), A = (c ? result.ledger_comp : result.ledger)?.accounts ?? {}, k = LED[pick.id]?.[0] ?? '';
@@ -1242,7 +1234,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       rows.push({ label: 'Government account: tax above its start − subsidies, summed', unit: 'model units', y: series('I(Bk_gov_acc)') });
     } else if (pick.kind === 'sec') {
       title = 'Securities market'; note = 'Households choose at their own node between consumption, savings and securities; the market\'s incentive (the expected return against the savings rate) sets how much they hold. Demo values.';
-      rows.push({ label: 'Securities bought, a year (L§Securities)', unit: 'model units / year', y: series('I(Securities)') });
+      rows.push({ label: 'Securities bought, a year (the port branch L§Securities + the savings out of the deposits)', unit: 'model units / year', y: series('I(Bk_secbuy)') });
       rows.push({ label: 'Extra securities held (C§Securities_held)', unit: 'model units', y: series('I(Bk_hsec)') });
       rows.push({ label: 'Securities price index (start = 100)', unit: 'index', y: series('I(Bk_psec)') });
       rows.push({ label: 'Return paid to the households, a year (B§Securities_return)', unit: 'model units / year', y: series('I(Securities_return)') });
