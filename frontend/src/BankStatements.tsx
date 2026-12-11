@@ -1,10 +1,11 @@
 // ALM Reporting (25 Nov 2026): the bank's financial statements and metrics, live at the canvas's time cursor.
 // Structure after Q. Emanuels' DynaBI statement network (statement blocks of sections and accounts; each account opens
 // into its formula, inputs and source); content after Menkveld (2025) Fig. 2-2/2-3 and the bank netlist
-// (backend/housing/bank_ledger.py). Values in model units (mortgage book 100 at the start), flows per year.
+// (backend/housing/bank_ledger.py). Values with total assets = 100 at the start (or EUR bn, money.ts), flows per year.
 import { createContext, useContext, useEffect, useState, type ReactElement } from 'react';
 import { AtContext, readTrace } from './ModelMap';
-import type { Ledger } from './types';
+import type { Ledger, Result } from './types';
+import { money, setEuro, useEuro } from './money';
 
 const TOTALS = new Set(['assets', 'liabilities', 'liab_equity', 'interest_income', 'interest_expense', 'nii', 'net_profit', 'retained', 'equity', 'tier1', 'nsfr', 'cf_operating', 'cf_financing', 'cf_net']);
 const CHECKS = new Set(['balance_check', 'equity_check', 'cf_check']);
@@ -58,6 +59,8 @@ function originsOf(id: string, accounts: Record<string, { inputs: string[] }>, s
 
 export function BankStatements({ part = 'all', only, comp = false, compare = false, autoPlots, gov = false }: { part?: 'all' | 'statements' | 'ratios'; only?: string; comp?: boolean; compare?: boolean; autoPlots?: string[]; gov?: boolean }) {  // gov: the Tax administration's books (9 Dec 2026)  // comp: the competitor's statements; compare: plots show both banks (30 Nov 2026)
   const { result, at } = useContext(AtContext);
+  const euro = useEuro();
+  const alt = useContext(AltCtx);   // compare the control laws (11 Dec 2026): the same run with My Bank's other desk
   const litAll = useContext(LitAcctCtx);
   const [all, setAll] = useState(false), [open, setOpen] = useState<Set<string>>(new Set()), [plots, setPlots] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Record<string, [number, number]>>({});
   const [cmpK, setCmpK] = useState<Set<string>>(new Set());  // compare per plot card (30 Nov 2026)
@@ -74,9 +77,10 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
     report(owner, [...new Set(ids.map(i => ORIGIN[i][0]))], accts); }, [openKey, L, owner, report]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => report(owner, []), [owner, report]);
   if (!result || !L) return <div className="stmt-empty">Run the simulation to see the statements.</div>;
-  const val = (id: string) => { const t = readTrace(result, PRE + id); return t ? t[at] : undefined; };
-  const series = (id: string) => readTrace(result, PRE + id) ?? [];
-  const unit = (id: string) => L.accounts[id]?.unit ?? '';
+  const mk = (id: string) => money(L.accounts[id]?.unit ?? '', euro);   // 100 basis or EUR bn (money.ts)
+  const val = (id: string) => { const t = readTrace(result, PRE + id), x = t ? t[at] : undefined; return x == null ? x : x * mk(id).k; };
+  const series = (id: string) => { const t = readTrace(result, PRE + id) ?? [], k = mk(id).k; return k === 1 ? t : t.map(x => x == null ? x : x * k); };
+  const unit = (id: string) => mk(id).unit;
   const show = (id: string, x?: number) => x === undefined || x === null ? '–'
     : unit(id).startsWith('%') ? `${x.toFixed(2)}%` : unit(id) === 'pp' ? `${x.toFixed(2)} pp` : (Math.abs(x) < 0.005 ? '0.00' : (x < 0 ? '−' : '') + Math.abs(x).toFixed(2));
   const flip = (set: typeof setOpen) => (k: string) => set(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -111,26 +115,31 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
           <b>{a.label}</b>{hasOther(id) && <button className={'stmt-cmp' + (compare || cmpK.has(k) ? ' on' : '')} aria-pressed={compare || cmpK.has(k)} title={`Show ${comp ? 'My Bank' : 'the competitor'} on the same plot`} aria-label={`Compare ${a.label} with ${comp ? 'My Bank' : 'the competitor'}`}
             onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setCmpK(o => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; }); }}>⇄ compare</button>}
           <button aria-label={`Close plot ${a.label}`} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); togglePlot(k); }}>×</button></div>
-        <StmtPlot y={s} at={at} years={result.year} unit={a.unit} label={a.label} min={a.minimum} target={TARGET[id] ? readTrace(result!, (comp ? 'Comp_target_' : 'Bank_target_') + TARGET[id]) ?? undefined : undefined} targetLabel={!comp && id !== 'nii' && readTrace(result!, 'Bank_target_nii') ? 'floor' : 'target'} y2={compare || cmpK.has(k) ? readTrace(result!, other + id) ?? undefined : undefined} names={comp ? ['Competitor', 'My Bank'] : ['My Bank', 'Competitor']}/></div>}</div>
+        <StmtPlot y={s} at={at} years={result.year} unit={unit(id)} label={a.label} min={a.minimum} target={TARGET[id] ? readTrace(result!, (comp ? 'Comp_target_' : 'Bank_target_') + TARGET[id]) ?? undefined : undefined} targetLabel={!comp && id !== 'nii' && readTrace(result!, 'Bank_target_nii') ? 'floor' : 'target'} y2={alt && !gov ? readTrace(alt.result, PRE + id)?.map(v => v == null ? v : v * mk(id).k) ?? undefined : compare || cmpK.has(k) ? readTrace(result!, other + id)?.map(v => v == null ? v : v * mk(id).k) ?? undefined : undefined} names={alt && !gov ? alt.names : comp ? ['Competitor', 'My Bank'] : ['My Bank', 'Competitor']}/></div>}</div>
       {isOpen && <div className="stmt-drill">
         <div className="stmt-formula">{a.label} = {a.formula}</div>
         {(() => { const o = [...new Set(originsOf(id, L.accounts))]; return o.length ? <div className="stmt-origin"><b>From the model</b> (lit on the canvas): {o.map(i => <span key={i}>{ORIGIN[i][1]}</span>)}</div> : null; })()}
         {a.inputs.filter(i => L.accounts[i]).map(i => row(i, k, depth + 1, RATIO_OVER[id] === i ? '÷' : MINUS[id]?.includes(i) ? '−' : '+'))}
-        <div className="stmt-source">{a.unit} · {a.source}{a.minimum !== undefined ? ` · minimum ${a.minimum}% (regulatory threshold)` : ''}{a.note ? ` · ${a.note}` : ''}</div>
+        <div className="stmt-source">{unit(id)} · {a.source}{a.minimum !== undefined ? ` · minimum ${a.minimum}% (regulatory threshold)` : ''}{a.note ? ` · ${a.note}` : ''}</div>
       </div>}
     </div>;
   };
   const zeroRun = (id: string) => series(id).every(v => Math.abs(v ?? 0) < 1e-6);
   const shown = (id: string) => all || !(CHECKS.has(id) || DETAIL.has(id) || (!gov && zeroRun(id)));   // the government's lines show at 0 too
   const more = (ids: string[]) => { const n = ids.filter(id => CHECKS.has(id) || DETAIL.has(id) || (!gov && zeroRun(id))).length;
-    return n ? <button className="stmt-more" onClick={() => setAll(a => !a)}>{all ? 'Show fewer lines' : `Show all lines (${n} more)`}</button> : null; };
+    return n ? null : null; };   // 11 Dec 2026 (Jesse): no 'show more' link; the header's dropdown chooses main or all lines
+  const detail = <select className="stmt-detail" aria-label="Lines shown" value={all ? 'all' : 'main'} onChange={e => setAll(e.target.value === 'all')} onClick={e => e.stopPropagation()}>
+    <option value="main">Main lines</option><option value="all">All lines</option></select>;
+  const unitSwitch = <span className="segmented small stmt-units" role="group" aria-label="Amounts in">
+    <button className={!euro ? 'active' : ''} aria-pressed={!euro} title="Total assets at the start = 100" onClick={() => setEuro(false)}>100</button>
+    <button className={euro ? 'active' : ''} aria-pressed={euro} title="Euros: 100 = EUR 668.6 bn, the total assets of a large Dutch bank (Interim Report H1 2026)" onClick={() => setEuro(true)}>€ bn</button></span>;
   const block = (gid: string) => {
     const g = L.groups.find(x => x.id === gid); if (!g) return null;  // e.g. the equity statement, removed 26 Nov 2026
     const ids = g.sections.flatMap(x => x.accounts);
     if (gid === 'balance') {
       const side = (s: string) => g.sections.filter(x => x.side === s);
       return <article className="stmt-block stmt-balance" key={gid}>
-        <h4>{g.label}</h4>
+        <h4>{g.label}{unitSwitch}{detail}</h4>
         <div className="stmt-cols">
           <div><div className="stmt-side">Assets</div>{side('debit').map(sec => <section key={sec.label}>{sec.accounts.filter(shown).map(a => row(a, gid, 0))}</section>)}</div>
           <div><div className="stmt-side">Liabilities and equity</div>{side('credit').map(sec => <section key={sec.label}>{sec.accounts.filter(shown).map(a => row(a, gid, 0))}</section>)}</div>
@@ -140,7 +149,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
       </article>;
     }
     return <article className={'stmt-block stmt-' + gid} key={gid}>
-      <h4>{g.label}{gid === 'income' ? <small> · per year</small> : gid === 'equity' ? <small> · since the start</small> : null}</h4>
+      <h4>{g.label}{gid === 'income' ? <small> · per year</small> : gid === 'equity' ? <small> · since the start</small> : null}{gid !== 'ratios' && unitSwitch}{detail}</h4>
       {g.sections.map(sec => { const acc = sec.accounts.filter(shown); return acc.length ? <section key={sec.label}><div className="stmt-sec">{sec.label}</div>{acc.map(a => row(a, gid, 0))}</section> : null; })}
       {more(ids)}
     </article>;
@@ -152,7 +161,7 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
     {KEY_INPUTS.map(([id, name]) => <div key={id} className="stmt-signal"><span>{name}</span><b>{show(id, val(id))}</b><i/></div>)}
   </div>;
   return <div className="bank-statements nodrag nowheel">
-    <div className="stmt-head"><b>Financial statements · {year.toFixed(1)}</b><small>Model units (mortgage book 100 at the start). Click a line for its formula and source, a number to plot it. {L.basis}</small></div>
+    <div className="stmt-head"><b>Financial statements · {year.toFixed(1)}</b><small>{euro ? '€ bn (total assets at the start: 668.6).' : 'Total assets at the start = 100.'} Click a line for its formula and source, a number to plot it. {L.basis}</small></div>
     <div className={'stmt-grid' + (part === 'statements' ? ' no-key' : '')}>
       <div className="stmt-col">{block('income')}{block('equity')}{L.groups.some(g => g.id === 'cashflow') && block('cashflow')}</div>
       <div className="stmt-col">{link('income', 'balance')}{block('balance')}</div>
@@ -163,6 +172,9 @@ export function BankStatements({ part = 'all', only, comp = false, compare = fal
 
 /** A line over the run with the Play cursor (clicked number on a statement). */
 // y2: the other bank's same account (compare); My Bank blue, the competitor amber, each in its own colour whichever box plots it
+/** The same run with My Bank's other control law, for the plots (Bank.tsx provides it while 'compare control laws' is on). */
+export const AltCtx = createContext<{ result: Result; names: [string, string] } | null>(null);
+
 export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw, target, targetLabel = 'target' }: { y: (number | null)[]; at: number; years: number[]; unit: string; label: string; min?: number; y2?: (number | null)[]; names?: [string, string]; raw?: boolean; target?: (number | null)[]; targetLabel?: string }) {  // raw: two lines in their own units, never indexed (4 Dec 2026)
   // compare with very different levels (My Bank 126% against 41%): both as an index, start = 100, so both moves show (30 Nov 2026)
   const first = (a: number[]) => a.find(Number.isFinite) ?? NaN, raw1 = y.map(v => v ?? NaN), raw2 = y2?.map(v => v ?? NaN);
@@ -183,7 +195,7 @@ export function StmtPlot({ y, at, years, unit, label, min, y2, names, raw, targe
   const m = (hi - lo) * 0.1; lo -= m; hi += m;
   const sx = (i: number) => pad + i / (y.length - 1) * (W - 2 * pad), sy = (v: number) => H - 16 - (v - lo) / (hi - lo) * (H - 26);
   const pts = (a: number, b: number, arr = ok) => arr.slice(a, b).map((v, i) => Number.isFinite(v) ? `${sx(a + i)},${sy(v)}` : '').filter(Boolean).join(' ');
-  const COLS: Record<string, string> = { 'My Bank': '#2e5d8f', Competitor: '#b9770e' }, c1 = ok2 && names ? COLS[names[0]] : undefined, c2 = names ? COLS[names[1]] ?? '#8a948f' : '#b9770e';  // a reference line without a bank colour: grey (was undefined: a black dot without a line, 4 Dec 2026)
+  const COLS: Record<string, string> = { 'My Bank': '#2e5d8f', Competitor: '#b9770e', 'NII desk': '#1e8449', 'Tier 1 & NSFR desk': '#7d3c98' }, c1 = ok2 && names ? COLS[names[0]] : undefined, c2 = names ? COLS[names[1]] ?? '#8a948f' : '#b9770e';  // a reference line without a bank colour: grey (was undefined: a black dot without a line, 4 Dec 2026)
   const f = (v: number) => Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
   return <div className="stmt-plot"><svg width={W} height={H} role="img" aria-label={`${label} over time`}>
     {lo < 0 && hi > 0 && <line x1={pad} x2={W - pad} y1={sy(0)} y2={sy(0)} stroke="#d5dbd8"/>}

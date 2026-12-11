@@ -18,6 +18,7 @@ import { CompDeskBoard, CompOpsBoard, SecBoard } from './BankBoards';
 import { Vintages } from './PortfolioLab';
 import { BANK_TOUR } from './BankTour';
 import type { Flow, MapData, Result, Scenario, Selection } from './types';
+import { money, useEuro } from './money';
 
 type R = { x: number; y: number; w: number; h: number };
 type P = [number, number];
@@ -50,7 +51,7 @@ const BUSES: Bus[] = [
   { id: 'firm', label: 'Loans (€)', color: '#c98500', a: 'firms', b: 'bank', flows: ['loans', 'loan_interest'] },
 ];
 // the competitor's ALM Desk breadboard (BankBoards.CompDeskBoard): viewBox, width when open, terminals e in, u1, u2 out
-const CDESK_VB: P = [1300, 1240], CDESK_W = 900, CDESK_T = { e: [20, 330] as P, u1: [1280, 330] as P, u2: [1280, 650] as P, u3: [1280, 880] as P };
+const CDESK_VB: P = [1700, 1350], CDESK_W = 1150, CDESK_T = { e: [20, 920] as P, u1: [1680, 370] as P, u2: [1680, 520] as P, u3: [1680, 670] as P };   // 11 Dec 2026: same layout as My Bank's (BankBoards.RateBoard)
 const STRAIGHT = { on: false };  // set per render: Ports view (terminal() aligns the closed bank's left ports)
 const CPB4 = ['constructors', 'investors', 'households', 'firms'];  // the real economy: its own connections port to port
 // the Housing Market holds only the housing investors and the constructors (Jesse, 7 Dec 2026); households and firms
@@ -58,7 +59,7 @@ const CPB4 = ['constructors', 'investors', 'households', 'firms'];  // the real 
 const HM2 = ['constructors', 'investors'];
 // the ALM Desk breadboard (BankBoards.DeskBoard): its viewBox and terminals, so e₁, e₂ end on the PI inputs and u₁, u₂
 // leave from the rate outputs when the desk is open
-const DESK_VB: P = [1700, 1130], DESK_W = 1150, DESK_T = { e2: [20, 260] as P, e1: [20, 680] as P, u1: [1680, 470] as P, u2: [1680, 600] as P, u3: [1680, 730] as P };
+const DESK_VB: P = [1700, 1350], DESK_W = 1150, DESK_T = { e2: [20, 260] as P, e1: [20, 920] as P, u1: [1680, 370] as P, u2: [1680, 520] as P, u3: [1680, 670] as P };   // 11 Dec 2026: BankBoards.RateBoard
 // The rent each side sees (Jesse, 7 Dec 2026): households pay the rent net of the subsidy (L§Rent, L§Imputed_rent);
 // the housing investors receive the gross rent (L§Gross_rent, L§Gross_imputed_rent). The difference is the subsidy.
 const SIDE: Record<string, Record<string, [string, string]>> = {
@@ -82,7 +83,7 @@ const LED: Record<string, [string, number, string]> = { mortgages: ['lent_gross'
   prepayments: ['prepay_total', 1, 'prepayments received (from savings, refinancing, movers)'],
   savings: ['savings_in', 1, 'savings paid in (the whole port flow)'] /* 9 Dec 2026: the port flow, not the net change of the deposits */, savings_interest: ['ie_savings', 1, 'savings interest paid'], loans: ['cf_firm_loans', -1, 'net new lending'], loan_interest: ['ii_firms', 1, 'loan interest received'] };
 // The CEO's choices (Jesse, 30 Nov 2026): Bank.tsx's scenario values and setters, so a CEO panel on the canvas changes them
-export type Ctl = { p: Record<string, number>; set: (k: string, v: number) => void; alm: boolean; setAlm: (v: boolean) => void; def: Record<string, number>; pending?: boolean; build?: () => void; setNow?: (k: string, v: number) => void };  // setNow: canvas switches that run at once (not the CEO's choices)
+export type Ctl = { p: Record<string, number>; set: (k: string, v: number) => void; alm: boolean; setAlm: (v: boolean) => void; def: Record<string, number>; pending?: boolean; build?: () => void; setNow?: (k: string, v: number) => void; lawCmp?: boolean; setLawCmp?: (v: boolean) => void };  // setNow: canvas switches that run at once (not the CEO's choices)
 // the historical shocks (Jesse, 30 Nov 2026: a switch in the CEO box, the shocks add noise to the signals)
 const HIST = ['covid_scale', 'funding_cut', 'premium_pp', 'income_hist', 'hist_subsidy'];  // + the historical subsidy (Jesse, 30 Nov 2026)
 export type CompInfo = { desk: boolean; target: number; Kp: number; Ki: number; gap: number; rmStep: number; rsStep: number; stepYear: number };
@@ -191,7 +192,7 @@ function geometry(o: Open, map: MapData, sizes: Record<string, P> = {}, nii = fa
     const tx = ops.x + ops.w + 160;
     let tre: R, t: Inner['t'] = null;
     if (treOpen) {
-      const L = nii ? treasuryLayout(tx, by + IN, o, sizes, '', [560, 230], 560) : treasuryLayout(tx, by + IN, o, sizes, '', DESK_VB, DESK_W);
+      const L = treasuryLayout(tx, by + IN, o, sizes, '', DESK_VB, DESK_W);   // 11 Dec 2026: the NII desk is a breadboard too
       tre = { x: tx, y: L1, w: L.right - tx, h: L.bottom - L1 }; t = L.t;
     } else tre = { x: tx, y: L1, w: 260, h: 240 };
     // a closed Banking Operations reaches below Accounting, so Operations' lines into Treasury and the rates u back run straight
@@ -476,9 +477,9 @@ function YieldCurve({ r, result, at, shock }: { r: R; result: Result; at: number
 // (targets the desk steers to), the desired client rates (steps on top of what the desk sets) and the ALM desk itself
 // (feedback, gains; for My Bank also what the desk steers on: Tier 1 & NSFR targets, or net interest income with Tier 1 and
 // NSFR as floors). Every choice acts from the decision year; the run follows. Closed a small box, open the choices.
-const ALCO_H = { me: 640, comp: 490 }, ALCO_W = 380;
+const ALCO_H = { me: 760, comp: 490 }, ALCO_W = 380;
 const alcoRect = (x: number, y: number, open: boolean, who: 'me' | 'comp'): R => open ? { x, y, w: ALCO_W, h: ALCO_H[who] } : { x, y, w: 230, h: 90 };
-const ALCO_KEYS: Record<'me' | 'comp', string[]> = { me: ['ceo_t1_pp', 'ceo_nsfr_pp', 'alco_nii_pct', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp'], comp: ['ceo_c_t1_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] };
+const ALCO_KEYS: Record<'me' | 'comp', string[]> = { me: ['ceo_t1_pp', 'ceo_nsfr_pp', 'alco_nii_pct', 'alco_ftp_pp', 'alco_s_pp', 'step_rm_pp', 'step_rs_pp', 'step_rf_pp'], comp: ['ceo_c_t1_pp', 'comp_rm_pp', 'comp_rs_pp', 'comp_rf_pp'] };
 function AlcoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: Result }) {
   const { p, set } = ctl, me = who === 'me', yr = (result.year[0] + (p.step_year ?? 3)).toFixed(1), nii = me && (p.desk_nii ?? 0) > 0;
   const tr0 = (k: string) => readTrace(result, k)?.[0] ?? null, f2 = (x: number | null, d = 2) => x == null ? '–' : x.toFixed(d);
@@ -491,6 +492,7 @@ function AlcoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: 
     <button className="ghost small" aria-label={`${label} weaker`} onClick={() => set(k, +((p[k] ?? 0) / 1.2).toPrecision(4))}><Minus size={12}/></button><output>{f2(p[k] ?? 0, 3)}</output>
     <button className="ghost small" aria-label={`${label} stronger`} onClick={() => set(k, +((p[k] ?? 0) * 1.2 || 0.01).toPrecision(4))}><Plus size={12}/></button></div>;
   const loop = me ? ctl.alm : (p.comp_desk ?? 1) > 0, setLoop = (v: boolean) => me ? ctl.setAlm(v) : set('comp_desk', v ? 1 : 0);
+  const ftp0 = tr0('I(Bk_ftp)'), s0 = tr0('I(Bk_s)'), RF0 = 2.5;   // FTP and margin at the start (%); RF0 = the risk-free short rate r_mkt
   const t1_0 = tr0(me ? 'Bank_target_t1' : 'Comp_target_t1'), ns0 = tr0('Bank_target_nsfr'), nii0 = readTrace(result, 'Ledger:nii')?.[0] ?? null;
   return <div className="ceo-panel nodrag nowheel nopan" style={{ position: 'absolute', left: 12, right: 12, top: HEAD + 8, bottom: 10 }} onClick={e => e.stopPropagation()}>
     <div className="ceo-build"><button className="primary small" disabled={!ctl.pending} onClick={() => ctl.build?.()}>Build</button>
@@ -500,46 +502,42 @@ function AlcoBody({ who, ctl, result }: { who: 'me' | 'comp'; ctl: Ctl; result: 
         return <button key={t} className={cur === m ? 'active' : ''} aria-pressed={cur === m} title={m === 2 ? 'Covid, the 2008 crisis and the historical subsidy; income grows smoothly at 1.53% a year, the average of the historical path' : undefined}
           onClick={() => HIST.forEach(k => set(k, m === 0 ? 0 : k === 'income_hist' ? m : ctl.def[k]))}>{t}</button>; })}</span></div>
     {num('Decision year', 'step_year', 0.5, 1, 25, v => 'year ' + (result.year[0] + v).toFixed(1))}
-    {me && <div className="ceo-row" title="What the ALM desk steers on. Tier 1 & NSFR: two PI loops to the two targets. Net interest income: one PI loop to the NII target; Tier 1 and NSFR only act when they reach their floor."><span>Desk steers on</span>
-      <span className="segmented small" role="group" aria-label="Desk steers on">
-        <button className={!nii ? 'active' : ''} aria-pressed={!nii} onClick={() => set('desk_nii', 0)}>Tier 1 & NSFR</button>
-        <button className={nii ? 'active' : ''} aria-pressed={nii} onClick={() => set('desk_nii', 1)}>Net interest income</button></span></div>}
-    <h5>Risk appetite (targets for the ALM desk)</h5>
+    {(() => { const k = me ? 'desk_nii' : 'comp_desk_nii', on = (p[k] ?? 0) > 0;   // 11 Dec 2026: both banks choose their controller
+      return <div className="ceo-row" title="What the ALM desk steers on. Tier 1 & NSFR: two PI loops to the two targets. Net interest income: one PI loop on the measured NII (interest income − interest expense) that moves the margin; the FTP is then the ALCO's."><span>Desk steers on</span>
+      <span className="segmented small" role="group" aria-label={`${me ? 'My Bank' : 'Competitor'} desk steers on`}>
+        <button className={!on ? 'active' : ''} aria-pressed={!on} onClick={() => set(k, 0)}>Tier 1 & NSFR</button>
+        <button className={on ? 'active' : ''} aria-pressed={on} onClick={() => set(k, 1)}>Net interest income</button></span></div>; })()}
+    {me && ctl.setLawCmp && <div className="ceo-row" title="Runs the same scenario with the other control law as well; every plot in the statements and metrics then shows both (dashed: the other law). Needs closed loop: in open loop both laws give the same run."><span>Compare control laws<small className="muted" style={{ display: 'block' }}>green: NII desk · purple: Tier 1 & NSFR desk</small></span>
+      <span className="segmented small" role="group" aria-label="Compare control laws"><button className={!ctl.lawCmp ? 'active' : ''} aria-pressed={!ctl.lawCmp} onClick={() => ctl.setLawCmp!(false)}>Off</button>
+        <button className={ctl.lawCmp ? 'active' : ''} aria-pressed={!!ctl.lawCmp} onClick={() => ctl.setLawCmp!(true)}>On</button></span></div>}
+    {me && <>
+      {/* rate build-up (11 Dec 2026): risk-free + the ALCO's funding premium = FTP; + the ALCO margin; + the department's add-on */}
+      <h5>1 · Funding price (FTP), set by the ALCO</h5>
+      {num('FTP over risk-free', 'alco_ftp_pp', 0.05, -2, 2, v => `${f2(ftp0 == null ? null : ftp0 - RF0 + v, 2)} pp (${sg(v)})`, 'The funding premium the ALCO adds to the risk-free rate at each maturity. Every client rate moves with it.')}
+      <h5>2 · Margin, set by the ALCO</h5>
+      {num('Margin', 'alco_s_pp', 0.05, -2, 2, v => `${f2(s0 == null ? null : s0 + v, 2)} pp (${sg(v)})`, 'Loan rate minus savings rate: half on top of the FTP for loans, half below it for savings. With the desk closed loop, the desk adds its own correction on top.')}
+    </>}
+    <h5>{me ? '3 · ALM desk targets' : 'Risk appetite (targets for the ALM desk)'}</h5>
     {nii ? <>
       {num('NII target', 'alco_nii_pct', 2.5, -30, 30, v => `${f2(nii0 == null ? null : nii0 * (1 + v / 100), 2)} a year (${sg(v, 1)}%)`, 'Net interest income the desk steers to, as a change from the start NII. The desk moves the margin (mortgage rate up, savings rate down)')}
-      {num('Tier 1 floor', 't1_floor_pct', 0.5, 6, 20, v => `${v.toFixed(1)}%`, 'Below it the desk asks for more NII to rebuild capital (demo value; start 13.7%)')}
-      {num('NSFR floor', 'nsfr_floor_pct', 5, 100, 150, v => `${v.toFixed(0)}%`, 'Below it the desk raises the FTP to attract stable funding (demo value; start 126%)')}
+      {/* 11 Dec 2026 (Jesse): Tier 1 and NSFR as hard floors (switching regime) */}
+      {num('Tier 1 floor', 't1_floor_pct', 0.5, 6, 20, v => `${v.toFixed(1)}%`, `Hard floor: below it the Tier 1 override takes over the margin from the NII loop (demo value; start ${f2(tr0('I(Bk_t1)'), 1)}%)`)}
+      {num('NSFR floor', 'nsfr_floor_pct', 5, 100, 150, v => `${v.toFixed(0)}%`, `Hard floor: below it the NSFR override raises the FTP (demo value; start ${f2(tr0('I(Bk_nsfr)'), 0)}%)`)}
     </> : <>
       {num('Tier 1 target', me ? 'ceo_t1_pp' : 'ceo_c_t1_pp', 0.25, -4, 4, v => `${f2(t1_0 == null ? null : t1_0 + v, 2)}% (${sg(v)} pp)`, 'Higher = less risk appetite: the desk widens the spread to build capital')}
       {me && num('NSFR target', 'ceo_nsfr_pp', 5, -30, 30, v => `${f2(ns0 == null ? null : ns0 + v, 0)}% (${sg(v, 0)} pp)`, 'Higher = more stable funding: the desk raises the FTP')}
     </>}
-    <h5>Desired client rates (on top of the desk)</h5>
-    {num('Mortgage rate', me ? 'step_rm_pp' : 'comp_rm_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
-    {num('Savings rate', me ? 'step_rs_pp' : 'comp_rs_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
-    {num('Loan rate', me ? 'step_rf_pp' : 'comp_rf_pp', 0.25, -2, 2, v => `${sg(v)} pp`)}
+    <h5>{me ? '4 · Add-ons of the departments' : 'Desired client rates (on top of the desk)'}</h5>
+    {num(me ? 'Mortgages' : 'Mortgage rate', me ? 'step_rm_pp' : 'comp_rm_pp', 0.05, -2, 2, v => `${sg(v)} pp`, me ? 'The mortgage department adds this on top of FTP + margin' : undefined)}
+    {num(me ? 'Savings' : 'Savings rate', me ? 'step_rs_pp' : 'comp_rs_pp', 0.05, -2, 2, v => `${sg(v)} pp`, me ? 'The savings department adds this to the savings rate (+ = pays savers more)' : undefined)}
+    {num(me ? 'Loans to firms' : 'Loan rate', me ? 'step_rf_pp' : 'comp_rf_pp', 0.05, -2, 2, v => `${sg(v)} pp`, me ? 'The business-lending department adds this on top of FTP + margin' : undefined)}
     <h5>ALM desk</h5>
     <div className={'ceo-row' + (me ? ' tour-focus' : '')}><span>Feedback</span><span className="segmented small" role="group" aria-label={`${me ? 'My Bank' : 'Competitor'} feedback`}>
       <button className={loop ? 'active' : ''} aria-pressed={loop} onClick={() => setLoop(true)}>Closed loop</button><button className={!loop ? 'active' : ''} aria-pressed={!loop} onClick={() => setLoop(false)}>Open loop</button></span></div>
-    {nii ? <>{gain('NII · Kp', 'Kp_nii')}{gain('NII · Ki', 'Ki_nii')}</> : me ? <>{gain('FTP · Kp', 'Kp_ftp')}{gain('FTP · Ki', 'Ki_ftp')}{gain('Spread · Kp', 'Kp_s')}{gain('Spread · Ki', 'Ki_s')}</> : <>{gain('FTP · Kp', 'Kp_ftp_c')}{gain('FTP · Ki', 'Ki_ftp_c')}{gain('Spread · Kp', 'Kp_c')}{gain('Spread · Ki', 'Ki_c')}</>}
-    <small className="muted">{nii ? 'Closed loop: the desk moves the margin until NII is on target; a rate choice fades unless the target moves too.' : 'Closed loop: the desk steers back to the Tier 1 target, so a rate choice fades unless the target moves too.'} Open loop: the rate stays where the ALCO puts it.</small>
+    {nii ? <>{gain('NII · Kp', 'Kp_nii')}{gain('NII · Ki', 'Ki_nii')}</> : !me && (p.comp_desk_nii ?? 0) > 0 ? <>{gain('NII · Kp', 'Kp_nii_c')}{gain('NII · Ki', 'Ki_nii_c')}</> : me ? <>{gain('FTP · Kp', 'Kp_ftp')}{gain('FTP · Ki', 'Ki_ftp')}{gain('Spread · Kp', 'Kp_s')}{gain('Spread · Ki', 'Ki_s')}</> : <>{gain('FTP · Kp', 'Kp_ftp_c')}{gain('FTP · Ki', 'Ki_ftp_c')}{gain('Spread · Kp', 'Kp_c')}{gain('Spread · Ki', 'Ki_c')}</>}
+    <small className="muted">{nii ? 'Closed loop: the desk moves the margin until NII is on target, so an add-on or margin choice fades unless the NII target moves too.' : 'Closed loop: the desk steers back to the Tier 1 target, so a rate choice fades unless the target moves too.'} Open loop: the rate stays where the ALCO puts it.</small>
     <button className="ghost small" onClick={() => ALCO_KEYS[who].forEach(k => set(k, 0))}>Undo the ALCO's choices</button>
     <small className="muted">Decision year {yr}. Gains: one click = 20% stronger or weaker.</small>
-  </div>;
-}
-
-// My Bank's ALM desk when it steers on net interest income (4 Dec 2026): the netlist terms of desk_nii as a short
-// block list with their live values (the op-amp breadboard shows the Tier 1 / NSFR desk only)
-function NiiDesk({ result, at, p }: { result: Result; at: number; p: Record<string, number> }) {
-  const v = (k: string) => readTrace(result, k)?.[at] ?? null, f = (x: number | null, d = 2) => x == null ? '–' : x.toFixed(d);
-  const nii = v('Ledger:nii'), ref = v('Bank_target_nii'), t1 = v('Ledger:tier1'), ns = v('Ledger:nsfr'), s = v('I(Bk_s)'), ftp = v('I(Bk_ftp)');
-  const t1lo = t1 != null && t1 < (p.t1_floor_pct ?? 12), nslo = ns != null && ns < (p.nsfr_floor_pct ?? 115);
-  return <div className="nii-desk nodrag nowheel" style={{ position: 'absolute', left: 12, right: 12, top: HEAD + 8, bottom: 10 }}>
-    <div className="nii-row"><b>NII target</b><span>{f(ref)} a year{t1lo ? ' (raised: Tier 1 below its floor)' : ''}</span></div>
-    <div className="nii-row"><b>NII now</b><span>{f(nii)} a year · error {nii != null && ref != null ? f(ref - nii) : '–'}</span></div>
-    <div className="nii-row"><b>PI → margin s</b><span>{f(s)}% · Kp {f(p.Kp_nii ?? 0.1, 3)} · Ki {f(p.Ki_nii ?? 0.1, 3)} · mortgage rate + s/2, savings rate − s/2</span></div>
-    <div className={'nii-row' + (t1lo ? ' on' : '')}><b>Tier 1 floor</b><span>{f(t1)}% vs {f(p.t1_floor_pct ?? 12, 1)}% · {t1lo ? 'active: NII target + ' + f(p.Kc_t1 ?? 30, 0) + '% per pp short' : 'not active'}</span></div>
-    <div className={'nii-row' + (nslo ? ' on' : '')}><b>NSFR floor</b><span>{f(ns, 0)}% vs {f(p.nsfr_floor_pct ?? 115, 0)}% · {nslo ? 'active: FTP up' : 'not active'} · FTP {f(ftp)}%</span></div>
-    <small className="muted">Gains and floors: demo values (Claude's choice, tuned in simulation).</small>
   </div>;
 }
 
@@ -675,8 +673,10 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
   const HEADLINE: Record<string, [string, string, number]> = { inc: ['net_profit', 'net profit', 1], bal: ['assets', 'total assets', 1], cf: ['cf_mortgages', 'mortgage book growth a year', -1], key: ['tier1', 'Tier 1', 1] };
   const portInfo = () => { const v = (k: string) => readTrace(result, 'Ledger:' + k)?.[at]; const ev = v('ev'), d = v('duration'), c = v('convexity');
     return ev == null ? 'vintages · prepayment · EV' : `EV ${ev.toFixed(1)} · D ${d?.toFixed(2) ?? '–'} yr · C ${c == null ? '–' : (c < 0 ? '−' : '') + Math.abs(c).toFixed(1)} yr²`; };
+  const euro = useEuro();
   const tileValue = (k: string, c = false) => { const [id, name, sgn] = HEADLINE[k], x0 = readTrace(result, (c ? 'LedgerC:' : 'Ledger:') + id)?.[at], x = x0 == null ? x0 : sgn * x0, u = (c ? result.ledger_comp : result.ledger)?.accounts[id]?.unit ?? '';
-    return <>{name} <b>{x == null ? '–' : u.startsWith('%') ? x.toFixed(1) + '%' : x.toFixed(1)}</b></>; };
+    const m = money(u, euro);   // 100 basis or EUR bn (money.ts)
+    return <>{name} <b>{x == null ? '–' : u.startsWith('%') ? x.toFixed(1) + '%' : (x * m.k).toFixed(1) + (m.k !== 1 ? ' bn' : '')}</b></>; };
   const wires: ReactNode[] = [], over: ReactNode[] = [], rails: Record<string, { c: number; vertical: boolean; hi: number }> = {};  // over: drawn above the blocks (wires into an opened breadboard)
   const line = (pts: number[][], color: string, key: string, dash?: string, w = 2) =>
     <polyline key={key} points={pts.map(p => p.join(',')).join(' ')} fill="none" stroke={color} strokeWidth={w} strokeDasharray={dash}/>;
@@ -976,7 +976,7 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       // the interest pair is a power port (e and f), so it ends in the bank's circuit like the loans pair (the interest is
       // paid out of Operations). Treasury only READS its effort: an effort sensor (V) across the pair gives the signal
       // "risk-free curve" to the ALM desk (Jesse, 27 Nov 2026: a port cannot turn into a signal)
-      const T2 = g.inner.t, xs = T2 ? (o.desk && (ctl?.p.desk_nii ?? 0) <= 0 ? T2.desk.x + 8 + 1250 * (T2.desk.w - 16) / DESK_VB[0] : T2.desk.x + T2.desk.w - 40) : tre.x + tre.w - 60, x2 = x + 34, vi = -norm('Ledger:ib_interest');
+      const T2 = g.inner.t, xs = T2 ? (o.desk ? T2.desk.x + 8 + 1250 * (T2.desk.w - 16) / DESK_VB[0] : T2.desk.x + T2.desk.w - 40) : tre.x + tre.w - 60, x2 = x + 34, vi = -norm('Ledger:ib_interest');
       const q1 = [[B.x + B.w, ibY2], [x2, ibY2], [x2, bot]], q2 = [[B.x + B.w, ibY2 + LANE], [x2 - LANE, ibY2 + LANE], [x2 - LANE, bot]];
       wires.push(line(q1, IB, 'in-ibi')); wires.push(line(q2, IB, 'iq-ibi'));
       dots.push({ key: 'in-ibi', pts: q1, v: vi, color: IB }, { key: 'iq-ibi', pts: q2, v: -vi, color: IB });
@@ -1027,18 +1027,21 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         over.push(arrow([[xm, pt.y], [xm, accF.y + accF.h - 20]], G, 'port-acc', 'book coupon → interest income', 0.5)); }
       const dt = (q: P): P => { const k = (dk.w - 16) / DESK_VB[0]; return [dk.x + 8 + q[0] * k, dk.y + HEAD + 6 + q[1] * k]; };
       const fbMe = ctl?.alm ?? true, ec = fbMe ? SIG : FB_OFF;
-      if (o.desk && !nii) {
+      if (o.desk && nii) {   // the NII desk: one error, into its NII loop (11 Dec 2026)
+        const e1 = dt(DESK_T.e1), ly = dk.y - 28;
+        over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e1[1]], e1], ec, 'e1', 'e NII', 0.5));
+      } else if (o.desk) {
         const [e2, e1] = [dt(DESK_T.e2), dt(DESK_T.e1)], ly = dk.y - 28;
         over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e2[1]], e2], ec, 'e2', 'e₂ NSFR', 0.6));
         over.push(arrow([[dk.x - 30, e2[1]], [dk.x - 30, e1[1]], e1], ec, 'e1', 'e₁ Tier 1', 0.5));
-      } else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'e', nii ? 'e NII · constraints' : 'e₁, e₂', 0.85));
+      } else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'e', nii ? 'e NII' : 'e₁, e₂', 0.85));
       over.push(fbSwitch(sum[0], sum[1] + 35, fbMe, ctl ? () => ctl.setAlm(!ctl.alm) : undefined, 'fb-me'));
       // u: the desk's rates into the bank's rate sources (B§Mortgage_rate_ALM and B2 on the breadboard)
       const el = (name: string): P | null => { const e = map.elements.find(x => x.agent === 'bank' && x.name === name); if (!circ || !e?.pins) return null;
         const cx = e.pins.reduce((s, p) => s + p[0], 0) / e.pins.length, cy = e.pins.reduce((s, p) => s + p[1], 0) / e.pins.length; return [circ.x + cx * g.cs, circ.y + cy * g.cs]; };
       // three rates by maturity (Jesse): u1 mortgages (30-year point), u2 savings (overnight), u3 firm loans (10-year point, into B5)
       const uT = [el('B§Mortgage_rate_ALM') ?? [bs.x + bs.w, bs.y + bs.h - 110] as P, el('B2') ?? [bs.x + bs.w, bs.y + bs.h - 60] as P, el('B5') ?? [bs.x + bs.w, bs.y + bs.h - 15] as P];
-      const deskBB = o.desk && !nii;  // the breadboard's terminals (the NII desk is a list: lines leave its edge)
+      const deskBB = o.desk;  // the breadboard's terminals (both desk modes, 11 Dec 2026)
       ['u₁ mortgage rate', 'u₂ savings rate', 'u₃ loan rate'].forEach((name, i) => {
         const uy = dk.y + 45 + 30 * i, mx = acc.x + acc.w + 40 + 25 * i, t = uT[i], top = Math.min(bs.y, acc.y) - 20 - 18 * i, dx = bs.x + bs.w + 40 + 20 * i;
         const head: number[][] = deskBB ? (() => { const u = dt(i === 2 ? DESK_T.u3 : i ? DESK_T.u2 : DESK_T.u1), rx = dk.x + dk.w + 30 + 22 * i; return [u, [rx, u[1]], [rx, top]]; })() : [[dk.x, uy], [mx, uy], [mx, top]];
@@ -1078,8 +1081,8 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
           {o.port && <div className="bus-port-body nowheel" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 4, bottom: 8 }}><PortBody result={result} at={at}/></div>}
         </Block>}
         <div className="map-node summing" style={{ position: 'absolute', left: sum[0] - 17, top: sum[1] - 17, width: 34, height: 34, zIndex: 2 }}/>
-        <Block r={dk} label={fbMe ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbMe ? '' : ' desk-open')} open={o.desk} toggle={() => set('desk')} info={nii ? 'PI on NII → margin · floors' : 'PI on FTP · PI on spread'}>
-          {o.desk && (nii ? <NiiDesk result={result} at={at} p={ctl!.p}/> : <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><AtContext.Provider value={{ result, at }}>{desk}</AtContext.Provider></div>)}
+        <Block r={dk} label={fbMe ? 'ALM Desk' : 'ALM Desk · open loop'} tone={'bank-l2' + (fbMe ? '' : ' desk-open')} open={o.desk} toggle={() => set('desk')} info={nii ? 'PI on NII · floor overrides' : 'PI on FTP · PI on spread'}>
+          {o.desk && <div className="bus-breadboard" style={{ position: 'absolute', left: 8, right: 8, top: HEAD + 6, bottom: 8 }}><AtContext.Provider value={{ result, at }}>{desk}</AtContext.Provider></div>}   {/* 11 Dec 2026: the NII desk is a breadboard too (DeskBoard, NII mode) */}
         </Block>
       </>;
     }
@@ -1115,11 +1118,11 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       if (sub) over.push(arrow([[ops.x + ops.w, ya], [sub.bal.x + 40, ya], [sub.bal.x + 40, sub.bal.y]], SIG, 'c-x', 'stocks · flows', 0));
       else wires.push(arrow([[ops.x + ops.w, ya], [acc.x, ya]], SIG, 'c-x', 'stocks · flows', 0.5));
       { const k = sub?.key, yy = k ? k.y + Math.min(k.h / 2, 45) : acc.y + 55, xm = alco.x - 45;
-        (k ? over : wires).push(arrow([[k ? k.x + k.w : acc.x + acc.w, yy], [xm, yy], [xm, sum[1]], [sum[0] - 17, sum[1]]], SIG, 'c-y', 'y Tier 1', 0.15)); }
-      wires.push(arrow([[sum[0], alco.y + alco.h], [sum[0], sum[1] - 17]], SIG, 'c-r', 'r Tier 1 target'));
+        (k ? over : wires).push(arrow([[k ? k.x + k.w : acc.x + acc.w, yy], [xm, yy], [xm, sum[1]], [sum[0] - 17, sum[1]]], SIG, 'c-y', (ctl?.p.comp_desk_nii ?? 0) > 0 ? 'y NII' : 'y Tier 1', 0.15)); }
+      wires.push(arrow([[sum[0], alco.y + alco.h], [sum[0], sum[1] - 17]], SIG, 'c-r', (ctl?.p.comp_desk_nii ?? 0) > 0 ? 'r NII target' : 'r Tier 1 target'));
       const dt = (q: P): P => { const k = (dk.w - 16) / CDESK_VB[0]; return [dk.x + 8 + q[0] * k, dk.y + HEAD + 6 + q[1] * k]; };
       const fbC = ctl ? (ctl.p.comp_desk ?? 1) > 0 : (cinfo?.desk ?? true), ec = fbC ? SIG : FB_OFF;
-      if (o['c:desk']) { const e = dt(CDESK_T.e), ly = dk.y - 28; over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e[1]], e], ec, 'c-e', 'e Tier 1', 0.6)); }
+      if (o['c:desk']) { const e = dt(CDESK_T.e), ly = dk.y - 28; over.push(arrow([[sum[0], sum[1] + 17], [sum[0], ly], [dk.x - 30, ly], [dk.x - 30, e[1]], e], ec, 'c-e', (ctl?.p.comp_desk_nii ?? 0) > 0 ? 'e NII' : 'e Tier 1', 0.6)); }
       else over.push(arrow([[sum[0], sum[1] + 17], [sum[0], dk.y]], ec, 'c-e', 'e', 0.85));
       over.push(fbSwitch(sum[0], sum[1] + 35, fbC, ctl ? () => ctl.set('comp_desk', fbC ? 0 : 1) : undefined, 'fb-c'));
       ['u₁ᶜ mortgage rate', 'u₂ᶜ savings rate', 'u₃ᶜ loan rate'].forEach((nm, i) => {
@@ -1127,11 +1130,12 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
         const start = o['c:desk'] ? (() => { const u = dt(i === 2 ? CDESK_T.u3 : i ? CDESK_T.u2 : CDESK_T.u1), rx = dk.x + dk.w + 30 + 22 * i; return [u, [rx, u[1]], [rx, yb]]; })()
           : [[dk.x, dk.y + 45 + 30 * i], [dk.x - 30 - 22 * i, dk.y + 45 + 30 * i], [dk.x - 30 - 22 * i, yb]];
         over.push(arrow([...start, [colX, yb], [colX, ty], [ops.x + ops.w, ty]], SIG, 'c-u' + i, nm, 0.5)); });
-      const K = { desk: cinfo?.desk ?? true, target: ref ?? 0, Kp: cinfo?.Kp ?? 0.5, Ki: cinfo?.Ki ?? 0.5, rm0: LC('rate', 0) != null ? LC('rate', 0)! + (cinfo?.gap ?? 0) : 3.7, gap: cinfo?.gap ?? 0, rmStep: cinfo?.rmStep ?? 0, rsStep: cinfo?.rsStep ?? 0, rfStep: ctl?.p.comp_rf_pp ?? 0, stepYear: cinfo?.stepYear ?? 3, Kp_ftp: ctl?.p.Kp_ftp_c, Ki_ftp: ctl?.p.Ki_ftp_c };
-      const dftp = tv('I(Bk_ftpc)') != null ? tv('I(Bk_ftpc)')! - 2.6 : null;  // its FTP − FTP₀ (2.60%), in pp
-      const piV = LC('rate') != null && d30 != null ? LC('rate')! - (K.rm0 - K.gap) - d30 - (dftp ?? 0) - (result.year[at] >= result.year[0] + K.stepYear ? K.rmStep : 0) : null;
+      const K = { desk: cinfo?.desk ?? true, target: ref ?? 0, Kp: cinfo?.Kp ?? 0.5, Ki: cinfo?.Ki ?? 0.5, rm0: LC('rate', 0) != null ? LC('rate', 0)! + (cinfo?.gap ?? 0) : 3.7, gap: cinfo?.gap ?? 0, rmStep: cinfo?.rmStep ?? 0, rsStep: cinfo?.rsStep ?? 0, rfStep: ctl?.p.comp_rf_pp ?? 0, stepYear: cinfo?.stepYear ?? 3, Kp_ftp: ctl?.p.Kp_ftp_c, Ki_ftp: ctl?.p.Ki_ftp_c, nii: (ctl?.p.comp_desk_nii ?? 0) > 0, Kp_nii: ctl?.p.Kp_nii_c, Ki_nii: ctl?.p.Ki_nii_c };
+      const f0c = readTrace(result, 'I(Bk_ftpc)')?.[0] ?? null, dftp = tv('I(Bk_ftpc)') != null && f0c != null ? tv('I(Bk_ftpc)')! - f0c : null;  // its FTP − its start FTP, in pp (11 Dec 2026: FTP₀ now 2.66%)
+      const scV = tv('I(Bk_sc_nii)') != null ? 100 * tv('I(Bk_sc_nii)')! : null;   // its NII margin s_c (%; 0 with the Tier 1 / NSFR desk)
+      const piV = LC('rate') != null && d30 != null ? LC('rate')! - (K.rm0 - K.gap) - d30 - (dftp ?? 0) - (scV ?? 0) / 2 - (result.year[at] >= result.year[0] + K.stepYear ? K.rmStep : 0) : null;
       const d10 = tv('I(Bk_ftp10)') != null && tv('I(Bk_ftp)') != null ? tv('I(Bk_ftp10)')! - tv('I(Bk_ftp)')! : null;
-      const dv = { dftp, e2: tv('I(Bk_nsfrc_err)') != null ? tv('I(Bk_nsfrc_err)')! : null, t1, d10, u3: LC('frate'), e: ref != null && t1 != null ? ref - t1 : null, pi: piV, d30, u1: LC('rate'), u2: LC('srate'), myRs: tv('I(Bk_rs)') };
+      const dv = { dftp, e2: tv('I(Bk_nsfrc_err)') != null ? tv('I(Bk_nsfrc_err)')! : null, t1, d10, u3: LC('frate'), e: ref != null && t1 != null ? ref - t1 : null, pi: piV, d30, u1: LC('rate'), u2: LC('srate'), myRs: tv('I(Bk_rs)'), ftp: tv('I(Bk_ftpc)'), ftp0: f0c, s0: readTrace(result, 'I(Bk_s)')?.[0] ?? null, sc: scV, nref: tv('Comp_target_nii'), nii: tv('LedgerC:nii'), t1Short: tv('I(Bk_t1c_short)'), nsfrShort: tv('I(Bk_nsfrc_short)') };
       parts = <>
         <Block r={almF} label="ALM" tone="bank-l2 bus-alm" z={0}/>
         <Block r={cpt} label="Mortgage portfolio" tone="bank-l2 bus-port" open={!!o['c:port']} toggle={() => set('c:port')} z={o['c:port'] ? 5 : 2}>
@@ -1237,6 +1241,8 @@ function Diagram({ data }: NodeProps<Node<DiagramData>>) {
       rows.push({ label: 'Securities bought, a year (the port branch L§Securities + the savings out of the deposits)', unit: 'model units / year', y: series('I(Bk_secbuy)') });
       rows.push({ label: 'Extra securities held (C§Securities_held)', unit: 'model units', y: series('I(Bk_hsec)') });
       rows.push({ label: 'Securities price index (start = 100)', unit: 'index', y: series('I(Bk_psec)') });
+      // securities-market shock (11 Dec 2026): the households' holdings at market value (DNB: 241.9 bn = 36.2 at the start)
+      rows.push({ label: "Households' securities at market value (start 36.2 = 241.9 bn, DNB)", unit: 'model units', y: series('I(Bk_hval)') });
       rows.push({ label: 'Return paid to the households, a year (B§Securities_return)', unit: 'model units / year', y: series('I(Securities_return)') });
     } else if (pick.kind === 'cap') {
       title = 'Borrowing capacity';

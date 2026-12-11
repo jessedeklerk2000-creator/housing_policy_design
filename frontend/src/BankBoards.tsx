@@ -20,43 +20,71 @@ const frame = (w: number, h: number, label: string, children: React.ReactNode, l
   <svg className="circuit embedded bk-bb" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>{BREADBOARD}<rect x={0} y={0} width={w} height={h} fill="url(#breadboard)"/>{children}
     {law && <text className="bb-law" x={w / 2} y={h - 50}>{law}</text>}{note && <text className="bb-note" x={w / 2} y={h - 20}>{note}</text>}</svg>;
 
-/** ALM Desk (Menkveld 2025, eq. 3-4, 3-5, 3-8): two PI controllers (P stage + I stage each), then FTP ± spread/2. */
-export function DeskBoard({ K, v, alm }: { K: { Kp_ftp: number; Ki_ftp: number; Kp_s: number; Ki_s: number; step_rm_pp?: number; step_rs_pp?: number; step_rf_pp?: number; step_year?: number }; v: Vals; alm: boolean }) {
-  const st = (x?: number) => `${(x ?? 0) >= 0 ? '+' : ''}${n(x ?? 0)} pp`, from = `step from ${(1996.46 + (K.step_year ?? 3)).toFixed(1)}`;
-  const pi = (y: number, name: string, kp: number, ki: number, err: string, out: string, outV: string, k: string) => <g key={k} opacity={alm ? 1 : .4}>
-    <text className="bk-row" x={30} y={y - 236}>{name}</text>
-    {W([[20, y], [70, y]], `${k}in`)}{port(24, y - 14, err, `${k}pin`)}{dot(70, y, `${k}j`)}
+/** ALM Desk breadboards (11 Dec 2026, Jesse: 'make the lines line up'). One layout for both banks: the controller(s) on the
+ * left (op-amp P and I stages; time in years, C = 1, R = 1/Ki), then each rate as ONE straight line of series sources from
+ * the FTP rail to its output: u = FTP + ½ margin + curve move + department add-on. The loop closes on the canvas: the
+ * comparator above the desk takes the target (ALCO) minus the measured value (ALM Reporting) and sends the error e in. */
+type Src = [string, string];
+type Loop = { title: string; input: string; Kp: number; Ki: number; vals: string };
+type Row = { name: string; srcs: Src[]; out: string; from?: boolean };
+const ROW_Y = [370, 520, 670], MY = 920;   // the three rate lines; the margin loop below them (Δ = move of the risk-free curve at that maturity) (terminals in BankBusView DESK_T)
+function RateBoard({ title, ftp, ftpSrcs, margin, marginSrcs, rows, laws, notes, dim, ftpOut, marginOut }: { title: string; ftp: Loop | null; ftpSrcs: Src[]; margin: Loop | null; marginSrcs: Src[];
+  rows: Row[]; laws: string[]; notes: string[]; dim: boolean; ftpOut: string; marginOut: string }) {
+  const loop = (y: number, L: Loop, k: string, tx: number, ty: number) => <g key={k} opacity={dim ? .45 : 1}>
+    <text className="bk-row" x={tx} y={ty}>{L.title}</text><text className="bk-port" x={tx} y={ty + 30}>{L.vals}</text>
+    {W([[20, y], [70, y]], `${k}in`)}{port(24, y - 150, L.input, `${k}pin`)}{dot(70, y, `${k}j`)}
     {W([[70, y], [70, y - 90], [100, y - 90]], `${k}up`)}{W([[70, y], [70, y + 110], [100, y + 110]], `${k}dn`)}
-    <g transform={`translate(-20 ${-90})`}>{stage(120, y, res(120, y, 150, 'R_in', '1', `${k}pr`), res(330, y - 110, 100, 'R_f = Kp', n(kp, 3), `${k}pf`), `${k}P`)}</g>
-    <g transform={`translate(-20 ${110})`}>{stage(120, y, res(120, y, 150, 'R = 1/Ki', n(ki ? 1 / ki : 0, 1), `${k}ir`), cap(330, y - 110, 100, 'C', '1', `${k}ic`), `${k}I`)}</g>
+    <g transform="translate(-20 -90)">{stage(120, y, res(120, y, 150, 'R_in', '1', `${k}pr`), res(330, y - 110, 100, 'R_f = Kp', n(L.Kp, 3), `${k}pf`), `${k}P`)}</g>
+    <g transform="translate(-20 110)">{stage(120, y, res(120, y, 150, 'R = 1/Ki', n(L.Ki ? 1 / L.Ki : 0, 1), `${k}ir`), cap(330, y - 110, 100, 'C', '1', `${k}ic`), `${k}I`)}</g>
     {W([[430, y - 90], [520, y - 90], [520, y - 24]], `${k}po`)}{W([[430, y + 110], [520, y + 110], [520, y + 24]], `${k}io`)}{sum(520, y, ['+', '+'], `${k}s`)}
-    {W([[544, y], [560, y]], `${k}o`)}{el(560, y, 620, y, 'voltage', out === 'FTP' ? 'FTP₀' : 's₀', out === 'FTP' ? '2.60%' : '2.20%', `${k}v0`)}{W([[620, y], [640, y]], `${k}o2`)}{port(560, y + 78, `${out} ${outV}`, `${k}ol`)}
-  </g>;
-  return frame(1700, 1130, 'ALM Desk breadboard', <>
-    {pi(260, 'Liquidity risk: PI → FTP', K.Kp_ftp, K.Ki_ftp, 'e₂ = NSFR target − NSFR', 'FTP', `${n(v.ftp)}%`, 'f')}
-    {pi(680, 'Solvency risk: PI → spread', K.Kp_s, K.Ki_s, 'e₁ = Tier 1 target − Tier 1', 'spread', `${n(v.s)}%`, 's')}
-    {/* the client rates by maturity (Jesse, 27 Nov 2026): FTP ± spread/2, then the move of the risk-free curve at the
-        product's maturity, read at the interbank port (Treasury's FTP per maturity) */}
-    {W([[640, 260], [760, 260], [760, 446]], 'a1')}{W([[640, 680], [760, 680], [760, 494]], 'a2')}{sum(760, 470, ['+', '+½'], 'rm')}
-    {W([[700, 260], [700, 200], [870, 200], [870, 576]], 'b1')}{W([[700, 680], [700, 760], [870, 760], [870, 624]], 'b2')}{dot(700, 260, 'd1')}{dot(700, 680, 'd2')}
-    {sum(870, 600, ['+', '−½'], 'rs')}
-    {/* the risk-free curve from the interbank port enters at the bottom right (Treasury's FTP per maturity): its move at
-        30 yr into u₁, β × its move at the short end into u₂, its move at 10 yr into u₃ */}
-    {/* second stage (30 Nov 2026 layout): each rate + the curve's move at its maturity; then its step (Rate lab / CEO) as a
-        series source; outputs at the right edge, labels clear of each other */}
-    {W([[1250, 1000], [1250, 880], [1100, 880]], 'cv')}{port(1086, 870, 'Δ risk-free curve (interbank port)', 'cvl', 'end')}
-    {W([[784, 470], [1076, 470]], 'u1a')}{sum(1100, 470, ['', ''], 'rm2')}{W([[1100, 880], [1100, 494]], 'c30')}{dot(1100, 880, 'j30')}{port(1108, 530, `Δr₃₀ ${n(v.d30)}`, 'c30l')}
-    {W([[1124, 470], [1330, 470]], 'u1')}{el(1330, 470, 1400, 470, 'voltage', 'step₁', st(K.step_rm_pp), 'vs1')}{W([[1400, 470], [1680, 470]], 'u1b')}{port(1676, 452, `u₁ ${n(v.rm)}%`, 'u1l', 'end')}
-    {W([[894, 600], [1126, 600]], 'u2a')}{sum(1150, 600, ['', ''], 'rs2')}{W([[1150, 880], [1150, 624]], 'csh')}{dot(1150, 880, 'jsh')}{port(1158, 660, `β·Δr₀ ${n(v.dsh == null ? null : 0.5 * v.dsh)}`, 'cshl')}
-    {W([[1174, 600], [1330, 600]], 'u2')}{el(1330, 600, 1400, 600, 'voltage', 'step₂', st(K.step_rs_pp), 'vs2')}{W([[1400, 600], [1680, 600]], 'u2b')}{port(1676, 582, `u₂ ${n(v.rs)}%`, 'u2l', 'end')}
-    {dot(810, 470, 'd3')}{W([[810, 470], [810, 730], [1176, 730]], 'u3a')}{sum(1200, 730, ['', ''], 'rf2')}{W([[1200, 880], [1200, 754]], 'c10')}{dot(1200, 880, 'j10')}{port(1208, 800, `Δr₁₀ + c`, 'c10l')}
-    {W([[1224, 730], [1330, 730]], 'u3')}{el(1330, 730, 1400, 730, 'voltage', 'step₃', st(K.step_rf_pp), 'vs3')}{W([[1400, 730], [1680, 730]], 'u3b')}{port(1676, 712, `u₃ ${n(v.rf)}%`, 'u3l', 'end')}
-    {port(30, 950, 'FTP = FTP₀ + PI(e₂)  ·  s = s₀ + PI(e₁)  ·  u₁ = FTP + s/2 + Δr₃₀ + step₁', 'law1')}
-    {port(30, 985, 'u₂ = FTP − s/2 + β·Δr₀ + step₂  ·  u₃ = FTP + s/2 + Δr₁₀ + c + step₃', 'law2')}
-    {port(30, 1030, alm ? 's = spread. β = 0.5, c = −0.49 pp (10-yr minus 30-yr point of the start curve).' : 'Open loop: the feedback is off (PI outputs 0), so FTP and spread stay at FTP₀ and s₀;', 'n1')}
-    {port(30, 1062, alm ? 'Time in years (C = 1); each inverting stage is followed by a gain −1 stage (not drawn).' : 'the desk still adds the curve moves and the steps.', 'n2')}
-    {port(30, 1094, `Steps: the CEO’s desired rates, ${from}.`, 'n3')}
+    {W([[544, y], [580, y]], `${k}o`)}</g>;
+  // series sources on a horizontal line from x0, each 60 wide, 30 apart; returns the end x
+  const chain = (y: number, x0: number, srcs: Src[], k: string, step: number) => { let x = x0; const out: React.ReactNode[] = [];
+    srcs.forEach(([l, v], i) => { const a = x + (step - 60) / 2; out.push(W([[x, y], [a, y]], `${k}w${i}`)); out.push(el(a, y, a + 60, y, 'voltage', l, v, `${k}v${i}`)); out.push(W([[a + 60, y], [x + step, y]], `${k}x${i}`)); x += step; }); return { x, out }; };
+  const f = chain(260, ftp ? 580 : 420, ftpSrcs, 'f', 140), m = chain(MY, margin ? 580 : 420, marginSrcs, 'm', 140);
+  return frame(1700, 1350, title, <>
+    {ftp ? loop(260, ftp, 'fl', 600, 90) : <text className="bk-row" x={30} y={60}>FTP: set by the ALCO (no feedback loop)</text>}
+    {f.out}{W([[f.x, 260], [860, 260], [860, ROW_Y[2]]], 'rail')}{port(870, 240, ftpOut + ' (rail: into every rate)', 'ftpl')}{dot(860, ROW_Y[0], 'r1')}{dot(860, ROW_Y[1], 'r2')}
+    {margin ? loop(MY, margin, 'ml', 30, MY - 330) : null}{m.out}{W([[m.x, MY], [m.x + 40, MY]], 'mend')}{port(m.x + 52, MY + 8, marginOut, 'msl')}
+    {rows.map((r, i) => { const y = ROW_Y[i], x0 = r.from ? 880 : 860, c = chain(y, x0, r.srcs, `u${i}`, r.srcs.length > 3 ? 128 : 150);
+      return <g key={`row${i}`}><text className="bk-row" x={884} y={y - 66}>{r.name}</text>{c.out}{W([[c.x, y], [1680, y]], `u${i}e`)}{port(1676, y - 16, r.out, `u${i}l`, 'end')}</g>; })}
+    {laws.map((t, i) => port(30, 1170 + 34 * i, t, `law${i}`))}
+    {notes.map((t, i) => port(30, 1170 + 34 * laws.length + 12 + 32 * i, t, `note${i}`))}
   </>);
+}
+
+type DeskK = { Kp_ftp: number; Ki_ftp: number; Kp_s: number; Ki_s: number; step_rm_pp?: number; step_rs_pp?: number; step_rf_pp?: number; step_year?: number;
+  desk_nii?: number; Kp_nii?: number; Ki_nii?: number; alco_ftp_pp?: number; alco_s_pp?: number; alco_nii_pct?: number; Kh_t1?: number; Kh_nsfr?: number; t1_floor_pct?: number; nsfr_floor_pct?: number };
+const pp = (x?: number | null) => x == null ? '–' : `${x >= 0 ? '+' : '−'}${n(Math.abs(x))} pp`;
+const pc = (x?: number | null) => x == null ? '–' : `${n(x)}%`;
+/** My Bank's ALM Desk: Tier 1 & NSFR (two PI loops) or net interest income (one PI loop on NII). */
+export function DeskBoard({ K, v, alm }: { K: DeskK; v: Vals; alm: boolean }) {
+  const nii = (K.desk_nii ?? 0) > 0, yr = `from year ${(K.step_year ?? 3).toFixed(1)}`, half = v.s == null ? null : v.s / 2;
+  const prem0 = v.ftp0 == null ? null : v.ftp0 - 2.5;
+  // the hard floors (switching / override control, 11 Dec 2026): what each override adds now (pp), and which regime acts
+  const ovN = v.nsfrShort == null ? null : 100 * (K.Kh_nsfr ?? 2) * v.nsfrShort, ovT = v.t1Short == null ? null : 100 * (K.Kh_t1 ?? 10) * v.t1Short;
+  const regime = (ovT ?? 0) > 1e-4 ? 'Tier 1 floor overrides' : 'NII steers', regF = (ovN ?? 0) > 1e-4 ? 'NSFR floor overrides' : 'ALCO sets it';
+  const rows: Row[] = [
+    { name: 'Mortgage rate', srcs: [['+½ margin s', pp(half)], ['Δ 30 yr', pp(v.d30)], ['Mortgage dept', pp(K.step_rm_pp)]], out: `u₁ ${pc(v.rm)}` },
+    { name: 'Savings rate', srcs: [['−½ margin s', pp(half == null ? null : -half)], ['β · Δ 0 yr', pp(v.dsh == null ? null : 0.5 * v.dsh)], ['Savings dept', pp(K.step_rs_pp)]], out: `u₂ ${pc(v.rs)}` },
+    { name: 'Loan rate (firms)', srcs: [['+½ margin s', pp(half)], ['Δ 10 yr + c', pp(v.d10 == null ? null : v.d10 + 0.95)], ['Lending dept', pp(K.step_rf_pp)]], out: `u₃ ${pc(v.rf)}` }];
+  const common = [`ALCO choices and department add-ons: steps ${yr}, phased in over a quarter. c = +0.95 pp: the 10-yr point (−0.49) + the firm margin (+1.44).`,
+    alm ? 'Closed loop: the error e comes from the comparator above the desk (target from the ALCO − value measured by ALM Reporting).' : 'Open loop: the switch above the desk is open, e = 0: the controllers output 0 and the rates are the sources only.'];
+  return nii
+    ? <RateBoard title="ALM Desk breadboard · steers on net interest income" dim={!alm} ftp={null} ftpSrcs={[['FTP₀', pc(v.ftp0)], ['ALCO change', pp(K.alco_ftp_pp)], ['NSFR floor', pp(ovN)]]} ftpOut={`FTP ${pc(v.ftp)} · ${regF}`}
+      margin={{ title: 'Net interest income loop: PI → margin s', input: 'e = (NII target − NII) / NII₀', Kp: K.Kp_nii ?? 0.1, Ki: K.Ki_nii ?? 0.1,
+        vals: `target ${n(v.nref, 3)} − measured ${n(v.nii, 3)} = ${n(v.nref != null && v.nii != null ? v.nref - v.nii : null, 3)} a year · now: ${regime} (floors: Tier 1 ${n(K.t1_floor_pct ?? 12, 0)}%, NSFR ${n(K.nsfr_floor_pct ?? 115, 0)}%)` }}
+      marginSrcs={[['s₀', pc(v.s0)], ['ALCO change', pp(K.alco_s_pp)], ['Tier 1 floor', pp(ovT)]]} marginOut={`margin s ${pc(v.s)} → the ½ s sources in the rate lines`} rows={rows}
+      laws={[`FTP = max(FTP₀ + ALCO change, 2.50%) + ${n(K.Kh_nsfr ?? 2, 0)} × NSFR shortfall  ·  s = s₀ + ALCO change + Kp·e + Ki·∫e dt + ${n(K.Kh_t1 ?? 10, 0)} × Tier 1 shortfall`,
+        'Switching regime: above the floors NII steers alone; below a floor its override takes over and the NII integrator stops (anti-windup).', 'u₁ = FTP + ½s + Δ30 + mortgage add-on  ·  u₂ = FTP − ½s + β·Δ0 + savings add-on  ·  u₃ = FTP + ½s + Δ10 + c + lending add-on']}
+      notes={[`FTP₀ ${pc(v.ftp0)} = risk-free 2.50% + the ALCO's start premium ${pp(prem0)}; s₀ ${pc(v.s0)}: the report's mortgage rate 3.70% and savings rate 1.62%. Gains: demo values.`, ...common]}/>
+    : <RateBoard title="ALM Desk breadboard · steers on Tier 1 & NSFR" dim={!alm}
+      ftp={{ title: 'Liquidity loop: PI → FTP', input: 'e₂ = NSFR target − NSFR', Kp: K.Kp_ftp, Ki: K.Ki_ftp, vals: `NSFR ${pc(v.nsfr)} · target ${pc(v.nsfrT)}` }}
+      ftpSrcs={[['FTP₀', pc(v.ftp0)], ['ALCO change', pp(K.alco_ftp_pp)]]} ftpOut={`FTP ${pc(v.ftp)}`}
+      margin={{ title: 'Solvency loop: PI → margin s', input: 'e₁ = Tier 1 target − Tier 1', Kp: K.Kp_s, Ki: K.Ki_s, vals: `Tier 1 ${pc(v.t1)} · target ${pc(v.t1T)}` }}
+      marginSrcs={[['s₀', pc(v.s0)], ['ALCO change', pp(K.alco_s_pp)]]} marginOut={`margin s ${pc(v.s)} → the ½ s sources in the rate lines`} rows={rows}
+      laws={['FTP = max(FTP₀ + ALCO premium change + Kp·e₂ + Ki·∫e₂ dt, 2.50%)  ·  s = s₀ + ALCO margin change + Kp·e₁ + Ki·∫e₁ dt', 'u₁ = FTP + ½s + Δ30 + mortgage add-on  ·  u₂ = FTP − ½s + β·Δ0 + savings add-on  ·  u₃ = FTP + ½s + Δ10 + c + lending add-on']}
+      notes={[`FTP₀ ${pc(v.ftp0)}, s₀ ${pc(v.s0)}: the report's mortgage rate 3.70% and savings rate 1.62%.`, ...common]}/>;
 }
 
 /** Balance sheet of your bank: deposits and equity as capacitors, Tier 1 and loans/funding as read-outs. */
@@ -68,62 +96,41 @@ export function BalanceBoard({ v }: { v: Vals }) {
     {el(x0 + w - 40, 200, x0 + w - 40, 520, 'cap', c, cv, `${k}c`, -150)}</g>;
   return frame(1300, 760, 'Balance sheet breadboard', <>
     {cell(40, 420, 'Deposits', [['inflow', '(D* − D)/τ', true]], 'Deposits D', `D = ${n(v.dep, 1)}`, 'd')}
-    {cell(560, 700, 'Equity', [['net interest', 'NII', true], ['losses', 'loss·uw·M', false], ['payout', 'pay₀·E/E₀', false]], 'Equity E', `E = ${n(v.eq, 2)}`, 'e')}
+    {cell(560, 700, 'Equity', [['net interest', '(1−tax)(1−c/i)(NII+other)', true], ['losses', 'loss·uw·M + ℓ_f·L_f', false], ['payout', 'pay₀·E/E₀', false]], 'Equity E', `E = ${n(v.eq, 2)}`, 'e')}
     {port(40, 610, `D* rises with the savings rate (${n(v.rs)}%)`, 'p1')}
     {port(560, 610, `Tier 1 capital ratio = E / risk-weighted assets = ${n(v.t1, 1)}%`, 'p2')}
     {port(560, 645, `NSFR = available / required stable funding = ${n(v.nsfr, 1)}%`, 'p3')}
-  </>, 'τ·dD/dt = D* − D  ·  dE/dt = NII − losses − payout', 'NII = mortgage rate·loans + market rate·cash − savings rate·D − (market rate + premium)·deposits of other banks.');
+  </>, 'τ·dD/dt = D* − D  ·  dE/dt = (1 − tax)·((1 − cost/income)·(NII + other income) − losses) − payout', 'NII = u₁·M + u₃·L_f + 0.877·market rate·cash − u₂·D − (market rate + premium)·other funding  ·  ℓ_f = 0.30%: firm-loan loss, so all loans lose 20 bp (report)');
 }
 
 // ---------- the competitor (27 Nov 2026, Jesse: an electrical engineer must be able to rebuild the netlist from these
 // boards). Every term of its B-sources in bank_netlist.desk() is on the board with its value: time in years, so C = 1
 // and an integrator R = 1/Ki. Rates in % (the netlist works in decimals: 1% = 0.01).
-export type CompK = { desk: boolean; target: number; Kp: number; Ki: number; Kp_ftp?: number; Ki_ftp?: number; rm0: number; gap: number; rmStep: number; rsStep: number; rfStep?: number; stepYear: number };
+export type CompK = { desk: boolean; nii?: boolean; target: number; Kp: number; Ki: number; Kp_ftp?: number; Ki_ftp?: number; Kp_nii?: number; Ki_nii?: number; rm0: number; gap: number; rmStep: number; rsStep: number; rfStep?: number; stepYear: number };
 
-/** Competitor's ALM Desk (2 Dec 2026: the same two loops as My Bank's, no floor): rmc = rm0 − gap + Δr30 + ΔFTP + step1 + s·(Kp·e₁ + Ki·∫e₁ dt),
- *  ΔFTP = s·PI(e₂) on its NSFR; rsc = rs + step2. */
+/** Competitor's ALM Desk (11 Dec 2026): the same layout as My Bank's. Tier 1 & NSFR: PI on its NSFR -> its FTP, PI on its
+ *  Tier 1 -> straight onto its loan rates. NII: PI on its NII -> its margin s_c (loans + s_c/2, savings - s_c/2), FTP fixed.
+ *  Its savings rate starts from My Bank's (netlist B§bk_rsc = u₂ + step₂ − s_c/2). */
 export function CompDeskBoard({ K, v }: { K: CompK; v: Vals }) {
-  const y = 330, on = K.desk, yr = (1996.46 + K.stepYear).toFixed(1), sg = (x: number) => `${x >= 0 ? '+' : ''}${n(x)} pp`;
-  return frame(1300, 1240, 'Competitor ALM Desk breadboard', <>
-    <text className="bk-row" x={30} y={50}>Solvency risk: PI on its Tier 1 → its mortgage rate u₁ᶜ · liquidity risk: PI on its NSFR → its FTP</text>
-    {W([[20, y], [60, y]], 'in')}{port(20, 100, 'input e₁ (left) = Tier 1 target − Tier 1', 'pin')}{port(20, 126, `= ${n(K.target, 1)}% − ${n(v.t1)}% = ${n(v.e)} pp`, 'pinv')}
-    {/* the feedback switch s (comp_desk): closed = closed loop; the loop acts from year 0 (u(t − T0)) */}
-    <g key="sw"><line className="bb-part" x1={60} y1={y} x2={on ? 100 : 94} y2={on ? y : y - 24}/><circle className="bb-dot" cx={60} cy={y} r={5}/><circle className="bb-dot" cx={100} cy={y} r={5}/>
-      <text className="bb-label" x={80} y={y - 34}>s</text></g>
-    {W([[100, y], [130, y]], 'sw2')}{dot(130, y, 'j')}
-    {W([[130, y], [130, y - 90], [160, y - 90]], 'up')}{W([[130, y], [130, y + 110], [160, y + 110]], 'dn')}
-    <g transform="translate(40 -90)">{stage(120, y, res(120, y, 150, 'R_in', '1', 'pr'), res(330, y - 110, 100, 'R_f = Kp', n(K.Kp, 3), 'pf'), 'P')}</g>
-    <g transform="translate(40 110)">{stage(120, y, res(120, y, 150, 'R = 1/Ki', n(K.Ki ? 1 / K.Ki : 0, 3), 'ir'), cap(330, y - 110, 100, 'C', '1', 'ic'), 'I')}</g>
-    {W([[490, y - 90], [560, y - 90], [560, y - 24]], 'po')}{W([[490, y + 110], [560, y + 110], [560, y + 24]], 'io')}{sum(560, y, ['+', '+'], 's1')}
-    {W([[584, y], [696, y]], 'pi')}{port(600, y + 40, `PI ${n(v.pi)}`, 'pil')}{sum(720, y, ['+', '+'], 's2')}
-    {/* constant and step: voltage sources to ground into the second summing amplifier, from above */}
-    {gnd(660, 90, 'v0g')}{el(660, 170, 660, 90, 'voltage', 'r₀ − gap', `${n(K.rm0)}% − ${n(K.gap)} pp`, 'v0')}{W([[660, 170], [660, 270], [706, 270], [706, 312]], 'v0w')}
-    {gnd(1010, 90, 'vsg')}{el(1010, 170, 1010, 90, 'voltage', `step₁ from ${yr}`, sg(K.rmStep), 'vs')}{W([[1010, 170], [1010, 250], [734, 250], [734, 312]], 'vsw')}
-    {/* the 30-year move of the risk-free curve, read at the interbank port, from below */}
-    {W([[720, 560], [720, y + 24]], 'd30')}{port(712, 560, `Δr₃₀ ${n(v.d30)} pp (30-yr curve, interbank port)`, 'd30l', 'end')}
-    {W([[744, y], [840, y]], 'mx')}
-    {/* its Treasury's FTP loop (2 Dec 2026): PI on its NSFR, My Bank's rule with its own, 2.5x stronger gains; ΔFTP adds to u₁ᶜ */}
-    {W([[744, y], [881, y]], 'mx2')}{sum(905, y, ['+', '+'], 's5')}{W([[905, 420], [905, y + 24]], 'ftpw')}
-    <rect className="bb-part" x={820} y={420} width={170} height={110} rx={8} fill="#fffdf6"/><text className="bb-label" x={905} y={455}>PI · its FTP</text>
-    <text className="bb-value" x={905} y={485}>Kp {n(K.Kp_ftp ?? 0.125, 3)} · Ki {n(K.Ki_ftp ?? 0.125, 3)}</text><text className="bb-value" x={905} y={512}>ΔFTP {n(v.dftp)} pp</text>
-    {W([[750, 500], [820, 500]], 'e2w')}{port(750, 540, 'input e₂', 'e2l')}{port(750, 566, `${n(v.e2, 1)} pp`, 'e2v')}
-    {W([[929, y], [1280, y]], 'u1')}{port(1276, y - 16, `u₁ᶜ ${n(v.u1)}%`, 'u1l', 'end')}
-    <text className="bk-row" x={30} y={600}>Its savings rate u₂ᶜ: My Bank's savings rate + its own step (no controller)</text>
-    {W([[20, 650], [896, 650]], 's2in')}{port(24, 636, `u₂ My Bank ${n(v.myRs)}%`, 's2l')}{sum(920, 650, ['+', '+'], 's3')}
-    {gnd(920, 780, 'v2g')}{el(920, 780, 920, 700, 'voltage', `step₂ from ${yr}`, sg(K.rsStep), 'v2')}{W([[920, 700], [920, 674]], 'v2w')}
-    {W([[944, 650], [1280, 650]], 'u2')}{port(1276, 636, `u₂ᶜ ${n(v.u2)}%`, 'u2l', 'end')}
-    {/* u₃ᶜ, its firm-loan rate at the 10-year point: u₁ᶜ + c + (Δr₁₀ − Δr₃₀) + step₃ (netlist B§bk_rfc); the tap crosses u₂ (no dot: no contact) */}
-    <text className="bk-row" x={30} y={820}>Its loan rate u₃ᶜ: u₁ᶜ priced at the 10-year point</text>
-    {dot(1010, y, 'u3t')}{W([[1010, y], [1010, 856], [1076, 856], [1076, 862]], 'u3tap')}{sum(1100, 880, ['+', '+'], 's4')}
-    {W([[640, 880], [1076, 880]], 'u3d')}{port(650, 866, `Δr₁₀ − Δr₃₀ ${n(v.d10 != null && v.d30 != null ? v.d10 - v.d30 : null)} pp (interbank port)`, 'u3dl')}
-    {gnd(1060, 1010, 'cg')}{el(1060, 1010, 1060, 950, 'voltage', 'c', '−0.49 pp', 'vc', -150)}{W([[1060, 950], [1060, 920], [1090, 920], [1090, 902]], 'vcw')}
-    {gnd(1150, 1010, 'v3g')}{el(1150, 1010, 1150, 950, 'voltage', `step₃ from ${yr}`, sg(K.rfStep ?? 0), 'v3')}{W([[1150, 950], [1150, 920], [1110, 920], [1110, 902]], 'v3w')}
-    {W([[1124, 880], [1280, 880]], 'u3')}{port(1276, 866, `u₃ᶜ ${n(v.u3)}%`, 'u3l', 'end')}
-    {port(30, 1060, `Switch s = ${on ? 1 : 0}: ${on ? 'closed loop (feedback on)' : 'open loop (feedback off)'}; the loop acts from year 0.`, 'n1')}
-    {port(30, 1092, 'Same two loops as My Bank’s desk, sharper: Tier 1 target 8% (My Bank 13.7%), gains 5x (spread) and 2.5x (FTP). e₂ = NSFR target − NSFR.', 'n2')}
-    {port(30, 1124, 'Time in years (C = 1); each inverting stage is followed by a gain −1 stage (not drawn).', 'n3')}
-  </>, 'u₁ᶜ = r₀ − gap + Δr₃₀ + ΔFTP + step₁ + s·(Kp·e₁ + Ki·∫e₁ dt) · u₂ᶜ = u₂ + step₂ · u₃ᶜ = u₁ᶜ + c + Δr₁₀ − Δr₃₀ + step₃',
-    'Netlist: B§bk_rmc (u₁ᶜ), B§bk_ftpc (FTP), B§bk_rsc (u₂ᶜ), B§bk_rfc (u₃ᶜ), bank_netlist.py');
+  const nii = !!K.nii, yr = `from year ${K.stepYear.toFixed(1)}`, s0h = v.s0 == null ? null : v.s0 / 2, pi = v.pi;
+  const mg: Src = nii ? ['+½ margin s꜀', pp(v.sc == null ? null : v.sc / 2)] : ['+ PI on Tier 1', pp(pi)];
+  const rows: Row[] = [
+    { name: 'Its mortgage rate', srcs: [['+½ s₀', pp(s0h)], mg, ['− gap', pp(-K.gap)], ['Δ 30 yr', pp(v.d30)], ['Mortgage dept', pp(K.rmStep)]], out: `u₁ᶜ ${pc(v.u1)}` },
+    { name: `Its savings rate: starts from My Bank's ${pc(v.myRs)}`, from: true, srcs: [...(nii ? [['−½ margin s꜀', pp(v.sc == null ? null : -v.sc / 2)] as Src] : []), ['Savings dept', pp(K.rsStep)]], out: `u₂ᶜ ${pc(v.u2)}` },
+    { name: 'Its loan rate (firms)', srcs: [['+½ s₀', pp(s0h)], mg, ['− gap', pp(-K.gap)], ['Δ 10 yr + c', pp(v.d10 == null ? null : v.d10 + 0.95)], ['Lending dept', pp(K.rfStep ?? 0)]], out: `u₃ᶜ ${pc(v.u3)}` }];
+  const notes = [`Steps ${yr}. c = +0.95 pp (10-yr point −0.49 + firm margin 1.44). Gains: demo values (Claude's choice).`,
+    K.desk ? 'Closed loop: e comes from the comparator above its desk (its target − its measured value).' : 'Open loop: its switch is open, e = 0.'];
+  return nii
+    ? <RateBoard title="Competitor ALM Desk · steers on net interest income" dim={!K.desk} ftp={null} ftpSrcs={[['FTP₀', pc(v.ftp0)], ['NSFR floor', pp(v.nsfrShort == null ? null : 200 * v.nsfrShort)]]} ftpOut={`FTPᶜ ${pc(v.ftp)}`}
+      margin={{ title: 'Its NII loop: PI → margin s꜀', input: 'e = (its NII target − its NII) / NII₀', Kp: K.Kp_nii ?? 0.1, Ki: K.Ki_nii ?? 0.1,
+        vals: `target ${n(v.nref, 3)} − measured ${n(v.nii, 3)} a year · now: ${(v.t1Short ?? 0) > 1e-6 ? 'Tier 1 floor overrides' : 'NII steers'}` }} marginSrcs={[['Tier 1 floor', pp(v.t1Short == null ? null : 1000 * v.t1Short)]]} marginOut={`margin s꜀ ${pp(v.sc)} → the ½ s꜀ sources in the rate lines`} rows={rows}
+      laws={['s꜀ = Kp·e + Ki·∫e dt + 10 × Tier 1 shortfall  ·  FTPᶜ = FTP₀ + 2 × NSFR shortfall (the same hard floors and gains as My Bank)', 'u₁ᶜ = FTPᶜ + ½s₀ + ½s꜀ − gap + Δ30 + step₁  ·  u₂ᶜ = u₂ + step₂ − ½s꜀  ·  u₃ᶜ = FTPᶜ + ½s₀ + ½s꜀ − gap + Δ10 + c + step₃']} notes={notes}/>
+    : <RateBoard title="Competitor ALM Desk · steers on Tier 1 & NSFR" dim={!K.desk}
+      ftp={{ title: 'Its liquidity loop: PI → FTPᶜ', input: 'e₂ = its NSFR target − its NSFR', Kp: K.Kp_ftp ?? 0.125, Ki: K.Ki_ftp ?? 0.125, vals: `e₂ ${n(v.e2, 1)} pp` }}
+      ftpSrcs={[['FTP₀', pc(v.ftp0)]]} ftpOut={`FTPᶜ ${pc(v.ftp)}`}
+      margin={{ title: 'Its solvency loop: PI → its loan rates', input: 'e₁ = its Tier 1 target − its Tier 1', Kp: K.Kp, Ki: K.Ki, vals: `Tier 1 ${pc(v.t1)} · target ${pc(K.target)}` }}
+      marginSrcs={[]} marginOut={`PI ${pp(pi)} → the 'PI on Tier 1' sources in its loan rates`} rows={rows}
+      laws={['u₁ᶜ = FTPᶜ + ½s₀ + PI − gap + Δ30 + step₁  ·  u₂ᶜ = u₂ + step₂  ·  u₃ᶜ = FTPᶜ + ½s₀ + PI − gap + Δ10 + c + step₃']} notes={notes}/>;
 }
 
 /** Competitor's Operations: its three stocks as capacitors charged by their behavioural current sources (bank_netlist.desk). */

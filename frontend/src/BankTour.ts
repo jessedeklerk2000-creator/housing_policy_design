@@ -15,7 +15,7 @@ const COMP_REST = { competitor: 1, comp_gap_pp: 0, comp_t1_target_pct: 0 };
 // the financial crisis alone (other banks withdraw funding, interbank premium up); no Covid, stable income, no subsidies
 const CRISIS = { covid_scale: 0, income_hist: 0, hist_subsidy: 0, shock_gain: 1 };
 // the competitor as built: 0.3 pp cheaper, Tier 1 target 8%, stronger gains (Bank.tsx DEF)
-const COMP = { competitor: 1, comp_desk: 1, shock_gain: 1 };  // its desk on (the default is open loop since 4 Dec 2026)
+const COMP = { competitor: 1, comp_desk: 1, shock_gain: 1, comp_gap_pp: 0.3, comp_t1_target_pct: 8 };  // 11 Dec 2026: the defaults are now at rest (gap 0, own start ratio), so the tour sets the 'as built' values itself  // its desk on (the default is open loop since 4 Dec 2026)
 // the crisis chain: the disturbance card, funding from other banks, net interest income, Tier 1, NSFR, the mortgage margin
 const CRISIS_CARDS: BankTourStep['cards'] = [{ kind: 'd', id: 'd_others' }];
 // the crisis is a liquidity shock (3 Dec 2026): funding lost, reserves gone (LCR), central-bank borrowing, house price, Tier 1, NSFR, rate

@@ -1,0 +1,21 @@
+// 11 Dec 2026: ALCO box (FTP, margin, add-ons), the NII desk breadboard and the statements in EUR bn.
+import { chromium } from 'playwright-core';
+const out = process.argv[2] ?? 'e2e/shots';
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const page = await browser.newPage({ viewport: { width: 1700, height: 1050 } }); const errors = []; page.on('pageerror', e => errors.push(String(e)));
+await page.goto('http://127.0.0.1:8001/?mode=bank&welcome=0');
+await page.waitForSelector('.bus-diagram', { timeout: 60000 }); await page.waitForTimeout(2000);
+const click = async name => { await page.getByRole('button', { name }).first().dispatchEvent('click'); await page.waitForTimeout(700); };
+const shot = async n => { await page.waitForTimeout(1200); await page.locator('.bus-canvas').screenshot({ path: `${out}/${n}.png` }); };
+const heads = await page.locator('button[aria-label^="Expand"]').evaluateAll(b => b.map(x => x.getAttribute('aria-label')));
+await click('Expand My Bank'); await click('Expand Treasury');
+const heads2 = await page.locator('button[aria-label^="Expand"]').evaluateAll(b => b.map(x => x.getAttribute('aria-label')));
+const alco = heads2.find(h => /ALCO/.test(h)); if (alco) await click(alco);
+await shot('alco_open');
+await page.getByRole('button', { name: 'Net interest income', exact: true }).first().dispatchEvent('click'); await page.waitForTimeout(300);
+await page.getByRole('button', { name: 'Build' }).first().dispatchEvent('click'); await page.waitForTimeout(6000);
+await shot('alco_nii');
+if (alco) await click(alco.replace('Expand', 'Collapse'));
+await click('Expand ALM Desk'); await shot('desk_nii');
+console.log(JSON.stringify({ heads, heads2, errors }));
+await browser.close();
